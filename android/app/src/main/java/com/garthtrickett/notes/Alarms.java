@@ -88,6 +88,8 @@ final class Alarms {
             this.repeat = repeat;
         }
 
+        boolean instant() { return id < 0 && path.isEmpty(); }
+
         static Entry fromJson(JSONObject o) throws JSONException {
             long at = o.getLong("at");
             return new Entry(
@@ -260,7 +262,7 @@ final class Alarms {
             // Keep all snoozes while any newer press is still waiting.
             if (kept.length() == 0) {
                 List<Entry> held = new ArrayList<>();
-                for (Entry s : read(context, SNOOZES)) if (s.repeat) held.add(s);
+                for (Entry s : read(context, SNOOZES)) if (s.repeat || s.instant()) held.add(s);
                 write(context, SNOOZES, held);
             }
         }
@@ -396,12 +398,10 @@ final class Alarms {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
         PendingIntent show = PendingIntent.getActivity(
             context, e.id, screen, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent note = PendingIntent.getActivity(context, e.id, AlarmNote.intent(context, e),
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new NotificationCompat.Builder(context, CHANNEL)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(e.title.isEmpty() ? "Notes alarm" : e.title)
-            .setContentText(e.path)
+            .setContentText(e.instant() ? "Instant reminder" : e.path)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -414,9 +414,13 @@ final class Alarms {
             .setSound(sound(), AudioManager.STREAM_ALARM)
             .setVibrate(BUZZ)
             .addAction(0, "Done", answering(context, e, ACTION_DONE))
-            .addAction(0, "Snooze 10", answering(context, e, ACTION_SNOOZE))
-            .addAction(0, "Open note", note)
-            .build();
+            .addAction(0, "Snooze 10", answering(context, e, ACTION_SNOOZE));
+        if (!e.instant()) {
+            PendingIntent note = PendingIntent.getActivity(context, e.id, AlarmNote.intent(context, e),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(0, "Open note", note);
+        }
+        Notification n = builder.build();
         n.flags |= Notification.FLAG_INSISTENT;
         try {
             nm.notify(TAG, e.id, n);
@@ -436,6 +440,20 @@ final class Alarms {
         synchronized (LOCK) {
             remove(context, ALARMS, e.id);
             remove(context, SNOOZES, e.id);
+            if (e.instant()) {
+                cancel(context, e.id);
+                // Instant reminders have no Markdown line to update. Their snoozes
+                // stay native across vault sync, app restarts and device reboots.
+                if ("snooze".equals(kind)) {
+                    long to = now + SNOOZE_MS;
+                    Entry snoozed = new Entry(e.id, to, e.title, e.path, e.stamp, false);
+                    add(context, SNOOZES, snoozed);
+                    add(context, ALARMS, snoozed);
+                    schedule(context, snoozed);
+                }
+                AlarmActivity.close(e.id);
+                return;
+            }
             try {
                 JSONObject press = new JSONObject()
                     .put("kind", kind)
