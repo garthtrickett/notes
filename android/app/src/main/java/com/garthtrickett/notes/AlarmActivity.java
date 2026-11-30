@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -24,6 +25,7 @@ public class AlarmActivity extends Activity {
     private TextView time;
     private TextView title;
     private TextView path;
+    private Button open;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,7 +67,8 @@ public class AlarmActivity extends Activity {
         entry = e;
         time.setText(DateFormat.getTimeFormat(this).format(new Date(e.at)));
         title.setText(e.title.isEmpty() ? "Notes alarm" : e.title);
-        path.setText(e.path);
+        path.setText(e.instant() ? "Instant reminder" : e.path);
+        open.setVisibility(e.instant() ? View.GONE : View.VISIBLE);
     }
 
     private void answer(String kind) {
@@ -137,9 +140,10 @@ public class AlarmActivity extends Activity {
         LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(72));
         openParams.topMargin = dp(16);
-        root.addView(button("Open note", Color.rgb(50, 85, 130), () -> {
-            if (entry != null) startActivity(AlarmNote.intent(this, entry));
-        }), openParams);
+        open = button("Open note", Color.rgb(50, 85, 130), () -> {
+            if (entry != null && !entry.instant()) startActivity(AlarmNote.intent(this, entry));
+        });
+        root.addView(open, openParams);
         return root;
     }
 }

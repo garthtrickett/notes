@@ -59,7 +59,8 @@ public class DeliveryHttpsTest {
             assertEquals("Basic "+Base64.getEncoder().encodeToString("media-phone:test-only".getBytes(StandardCharsets.UTF_8)),
                 exchange.getRequestHeaders().getFirst("Authorization"));
             JSONObject value=new JSONObject(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
-            assertEquals(3,value.length());assertEquals(1,value.getInt("schema"));
+            assertEquals(4,value.length());assertEquals(1,value.getInt("schema"));
+            assertTrue(value.getBoolean("instantAlarm"));
             assertEquals("test-only-token:1234567890",value.getString("token"));
             assertEquals(calls.getAndIncrement()==0,value.getBoolean("enabled"));
             respond(exchange,204,new byte[0]);
