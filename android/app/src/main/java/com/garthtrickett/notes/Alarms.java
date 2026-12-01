@@ -390,8 +390,8 @@ final class Alarms {
     // One notification does all the ringing. Its full-screen intent raises the
     // alarm screen over the lock screen; with the phone in use Android shows it
     // as a heads-up instead, with the same two buttons. The sound belongs to the
-    // notification rather than the screen so it rings either way, and
-    // FLAG_INSISTENT repeats it until the notification is answered or times out.
+    // notification rather than the screen so it rings either way. Only
+    // scheduled alarms repeat until answered or timed out.
     @SuppressWarnings("deprecation")
     private static void ring(Context context, Entry e) {
         NotificationManager nm = context.getSystemService(NotificationManager.class);
@@ -427,7 +427,7 @@ final class Alarms {
             builder.addAction(0, "Open note", note);
         }
         Notification n = builder.build();
-        n.flags |= Notification.FLAG_INSISTENT;
+        if (!instant) n.flags |= Notification.FLAG_INSISTENT;
         try {
             nm.notify(TAG, e.id, n);
         } catch (SecurityException denied) {

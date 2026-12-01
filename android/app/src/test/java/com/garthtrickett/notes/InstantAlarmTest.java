@@ -61,7 +61,9 @@ public class InstantAlarmTest {
         Alarms.fire(app, new Alarms.Entry(1234, TIME, "Scheduled", "scheduled.md", TIME, false));
         var scheduled = manager.getNotificationChannel("alarms");
         assertEquals(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), scheduled.getSound());
-        assertEquals("alarms", Shadows.shadowOf(manager).getNotification("notes-alarm", 1234).getChannelId());
+        Notification scheduledAlarm = Shadows.shadowOf(manager).getNotification("notes-alarm", 1234);
+        assertEquals("alarms", scheduledAlarm.getChannelId());
+        assertTrue((scheduledAlarm.flags & Notification.FLAG_INSISTENT) != 0);
     }
 
     @Test public void ringsOnceHasFullScreenActionsAndSnoozesAcrossVaultSync() throws Exception {
@@ -75,6 +77,7 @@ public class InstantAlarmTest {
         Notification notification = notifications.getNotification("notes-alarm", entry.id);
         assertEquals(Notification.CATEGORY_ALARM, notification.category);
         assertEquals("instant-alerts", notification.getChannelId());
+        assertEquals(0, notification.flags & Notification.FLAG_INSISTENT);
         assertNotNull(notification.fullScreenIntent);
         assertEquals(2, notification.actions.length);
         assertEquals("Done", notification.actions[0].title);
