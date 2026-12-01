@@ -47,6 +47,7 @@ final class Alarms {
     static final long RING_MS = 10 * 60 * 1000L;
 
     private static final String CHANNEL = "alarms";
+    private static final String INSTANT_CHANNEL = "instant-alerts";
     private static final String TAG = "notes-alarm";
     private static final String PREFS = "notes.alarms";
     private static final String ALARMS = "alarms";
@@ -360,14 +361,16 @@ final class Alarms {
 
     private static final long[] BUZZ = {0, 800, 600};
 
-    private static void channel(NotificationManager nm) {
+    private static void channel(NotificationManager nm, String id, boolean instant, Uri tone) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        if (nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel c = new NotificationChannel(CHANNEL, "Alarms", NotificationManager.IMPORTANCE_HIGH);
-        c.setDescription("Tasks flagged with ! ring here until Done or Snooze.");
+        if (nm.getNotificationChannel(id) != null) return;
+        NotificationChannel c = new NotificationChannel(id, instant ? "Instant alerts" : "Alarms",
+            NotificationManager.IMPORTANCE_HIGH);
+        c.setDescription(instant ? "Instant reminders sent from Paseo."
+            : "Tasks flagged with ! ring here until Done or Snooze.");
         // USAGE_ALARM is what puts this on the alarm volume, rings through
         // silent mode, and lets Do Not Disturb treat it as an alarm.
-        c.setSound(sound(), new AudioAttributes.Builder()
+        c.setSound(tone, new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build());
@@ -393,15 +396,18 @@ final class Alarms {
     private static void ring(Context context, Entry e) {
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        channel(nm);
+        boolean instant = e.instant();
+        String channelId = instant ? INSTANT_CHANNEL : CHANNEL;
+        Uri tone = instant ? AlarmSoundProvider.instantChime(context) : sound();
+        channel(nm, channelId, instant, tone);
         Intent screen = e.into(new Intent(context, AlarmActivity.class))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
         PendingIntent show = PendingIntent.getActivity(
             context, e.id, screen, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(e.title.isEmpty() ? "Notes alarm" : e.title)
-            .setContentText(e.instant() ? "Instant reminder" : e.path)
+            .setContentText(instant ? "Instant reminder" : e.path)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -411,11 +417,11 @@ final class Alarms {
             .setContentIntent(show)
             .setFullScreenIntent(show, true)
             // Below Android 8 there are no channels, so the sound goes here.
-            .setSound(sound(), AudioManager.STREAM_ALARM)
+            .setSound(tone, AudioManager.STREAM_ALARM)
             .setVibrate(BUZZ)
             .addAction(0, "Done", answering(context, e, ACTION_DONE))
             .addAction(0, "Snooze 10", answering(context, e, ACTION_SNOOZE));
-        if (!e.instant()) {
+        if (!instant) {
             PendingIntent note = PendingIntent.getActivity(context, e.id, AlarmNote.intent(context, e),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             builder.addAction(0, "Open note", note);

@@ -4,6 +4,11 @@ import static org.junit.Assert.*;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import java.io.FileNotFoundException;
+import java.io.InputStream;
 import org.json.JSONArray;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -32,6 +37,33 @@ public class InstantAlarmTest {
         assertThrows(Exception.class, () -> InstantAlarm.decode(PACKET.replace("L2lIZ", "L9lIZ"), KEY, TIME));
     }
 
+    @Test public void bundledChimeIsReadableAndOnlyInstantAlertsUseIt() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        Uri tone = AlarmSoundProvider.instantChime(app);
+        var resolver = app.getContentResolver();
+        assertEquals("audio/ogg", resolver.getType(tone));
+        try (InputStream sound = resolver.openInputStream(tone)) {
+            assertNotNull(sound);
+            assertArrayEquals(new byte[]{'O', 'g', 'g', 'S'}, sound.readNBytes(4));
+        }
+        Uri unrelated = tone.buildUpon().appendPath("private").build();
+        assertThrows(FileNotFoundException.class, () -> resolver.openInputStream(unrelated));
+        assertThrows(FileNotFoundException.class, () -> resolver.openAssetFileDescriptor(tone, "w"));
+
+        var manager = app.getSystemService(NotificationManager.class);
+        Alarms.fire(app, InstantAlarm.decode(PACKET, KEY, TIME));
+        var instant = manager.getNotificationChannel("instant-alerts");
+        assertEquals("Instant alerts", instant.getName());
+        assertEquals(tone, instant.getSound());
+        assertEquals(AudioAttributes.USAGE_ALARM, instant.getAudioAttributes().getUsage());
+        assertNull(manager.getNotificationChannel("alarms"));
+
+        Alarms.fire(app, new Alarms.Entry(1234, TIME, "Scheduled", "scheduled.md", TIME, false));
+        var scheduled = manager.getNotificationChannel("alarms");
+        assertEquals(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), scheduled.getSound());
+        assertEquals("alarms", Shadows.shadowOf(manager).getNotification("notes-alarm", 1234).getChannelId());
+    }
+
     @Test public void ringsOnceHasFullScreenActionsAndSnoozesAcrossVaultSync() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         long now = System.currentTimeMillis();
@@ -42,6 +74,7 @@ public class InstantAlarmTest {
         var notifications = Shadows.shadowOf(app.getSystemService(NotificationManager.class));
         Notification notification = notifications.getNotification("notes-alarm", entry.id);
         assertEquals(Notification.CATEGORY_ALARM, notification.category);
+        assertEquals("instant-alerts", notification.getChannelId());
         assertNotNull(notification.fullScreenIntent);
         assertEquals(2, notification.actions.length);
         assertEquals("Done", notification.actions[0].title);
