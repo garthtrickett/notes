@@ -24,7 +24,7 @@ import {
   type Proposal,
 } from "./model.ts";
 import { canInstall, downloadUpdate, installUpdate, openInstallSettings } from "./update.ts";
-import { composeDump, dumpEdits, dumpPathOf, dumpSections, dumpSpotAt, isDumpPath } from "./dump.ts";
+import { composeDump, dayOfPath, dumpEdits, dumpPathOf, dumpSections, dumpSpotAt, isDumpPath } from "./dump.ts";
 import * as actions from "./actions.ts";
 import type { Github } from "./github.ts";
 import { createPreviewCache, localImage, view } from "./view.ts";
@@ -459,14 +459,23 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
   // Resolve it after composing the current dump, so edits and incoming days
   // cannot leave an offset pointing into a different day.
   let dumpJump: { path: string; query: string } | null = null;
+  let openedDumpPath: string | null = null;
   const paint = () => {
-    if (model.mode !== "dump") dumpJump = null;
+    if (model.mode !== "dump") {
+      dumpJump = null;
+      openedDumpPath = null;
+    }
     render(
       view(model, {
         audioStorageTestSupported: audioStorageTest.supported,
         propose,
         now,
         onCapture: capture,
+        onDumpTemplate: () => {
+          const caret = cm.caret();
+          const path = (caret > 0 || openedDumpPath !== null ? attachSpot(caret)?.path : null) ?? dumpPathOf(now());
+          propose({ kind: "modalOpened", modal: { kind: "dumpTemplate", day: dayOfPath(path) } });
+        },
         onAddPhoto: addPhoto,
         onRetryPhotoShare: retryPhotoShare,
         onDiscardPhotoShare: discardPhotoShare,
@@ -863,7 +872,10 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
         (p.kind === "pushed" || p.kind === "removed" || (p.kind === "headSeen" && p.head === previousHead))) {
       checkedAt = now();
     }
-    if (rejection === null && p.kind === "dumpOpened") dumpJump = { path: p.path, query: model.query.trim().toLowerCase() };
+    if (rejection === null && p.kind === "dumpOpened") {
+      openedDumpPath = p.path;
+      dumpJump = { path: p.path, query: model.query.trim().toLowerCase() };
+    }
     if (rejection === null && (p.kind === "hydrated" || p.kind === "resumed" || p.kind === "pulled")) track(receiveNote());
     if (rejection === null && (p.kind === "hydrated" || p.kind === "resumed")) track(receivePhotos());
     if (rejection === null && (p.kind === "hydrated" || p.kind === "resumed" || p.kind === "persisted")) track(receiveLookups());

@@ -135,10 +135,11 @@ describe("tasksInVault", () => {
     expect(groups.map((g) => g.path)).toEqual(["a.md", "dev/old.md"]);
   });
 
-  test("trash, archive and tombstones are not triage", () => {
+  test("trash, archive, template sources and tombstones are not triage", () => {
     const notes = new Map<string, Note>([
       [".trash/gone.md", note("- [ ] buried\n")],
       [".archive/old.md", note("- [ ] filed\n")],
+      ["templates/Workout.md", note("- [ ] warm up\n")],
       ["gone.md", note("- [ ] doomed\n", { deleted: true })],
       ["a.md", note("- [ ] live\n")],
     ]);
@@ -542,6 +543,7 @@ describe("what the background job may treat as already read", () => {
       rec("gone.md", { deleted: true }),
       rec("attachments/a.webp", { encoding: "base64" }),
       rec("notes.txt"),
+      rec("templates/Workout.md"),
     ])).toEqual({});
   });
 });

@@ -979,3 +979,24 @@ describe("update permission", () => {
     expect(m.update.status).toBe("permission");
   });
 });
+
+describe("daily template destination", () => {
+  it("creates a day that has no dump file", () => {
+    const template = "templates/Workout.md";
+    const model = hydrated(note(template, "# Workout\n"));
+    present(model, { kind: "modeChanged", mode: "dump" });
+    present(model, { kind: "modalOpened", modal: { kind: "dumpTemplate", day: "2026-12-06" } });
+    expect(present(model, { kind: "dumpTemplateUsed", day: "2026-12-06", template })).toBeNull();
+    expect(model.notes.get("dump/2026-12-06.md")?.body).toBe("[[daily/2026-12-06 Workout.md]]\n");
+  });
+
+  it("leaves both destinations untouched for invalid dates and path conflicts", () => {
+    const template = "templates/Workout.md";
+    const model = hydrated(note(template, "# Workout\n"), note("dump", "Existing file"));
+    present(model, { kind: "modeChanged", mode: "dump" });
+    present(model, { kind: "modalOpened", modal: { kind: "dumpTemplate", day: "2026-12-06" } });
+    expect(present(model, { kind: "dumpTemplateUsed", day: "2026-02-30", template })).not.toBeNull();
+    expect(present(model, { kind: "dumpTemplateUsed", day: "2026-12-06", template })).not.toBeNull();
+    expect([...model.notes.keys()]).toEqual([template, "dump"]);
+  });
+});

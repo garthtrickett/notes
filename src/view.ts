@@ -12,6 +12,7 @@
 
 import { html, nothing, type TemplateResult } from "lit-html";
 import { newNoteForm } from "./view-new-note.ts";
+import { dumpTemplateForm } from "./view-dump-template.ts";
 import { live } from "lit-html/directives/live.js";
 import { ARCHIVE, TRASH, dropTarget } from "./paths.ts";
 import {
@@ -57,6 +58,7 @@ export interface ViewCtx {
   readonly propose: Propose;
   readonly now: () => number;
   readonly onCapture: (text: string) => void;
+  readonly onDumpTemplate: () => void;
   // A tick is an edit to today's dump file, so it needs the same two-proposal
   // route as capture — the file may not exist until the first tick makes it.
   readonly onCheckin: (slot: CheckinSlot) => void;
@@ -427,7 +429,7 @@ const backlinks = (model: Model, path: string, propose: Propose) => {
       <ul>
         ${referrers.map(
           (from) => html`<li>
-            <button @click=${() => propose({ kind: "opened", path: from })}>
+            <button @click=${() => propose({ kind: isDumpPath(from) ? "dumpOpened" : "opened", path: from })}>
               ${from}
             </button>
           </li>`,
@@ -538,6 +540,9 @@ const dumpView = (
 ): TemplateResult => html`
   <div class="dump">
     ${checkins(model, ctx, now)}
+    <div class="dump-tools">
+      <button type="button" class="dump-template-button" ?disabled=${!model.hydrated} @click=${ctx.onDumpTemplate}>New from template</button>
+    </div>
     <div class="days">
       ${dumpDays(model).length === 0
         ? html`<p class="empty">Nothing captured yet.</p>`
@@ -877,7 +882,9 @@ const modal = (
 ) => {
   if (model.modal === null) return nothing;
   const inner =
-    model.modal.kind === "newTask"
+    model.modal.kind === "dumpTemplate"
+      ? dumpTemplateForm(model, propose)
+      : model.modal.kind === "newTask"
       ? taskForm(model, model.modal.draft, propose)
       : model.modal.kind === "capture"
       ? modalBox(propose, "What's on your mind?", "Quick capture", "Add", onCapture)

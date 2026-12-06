@@ -636,3 +636,54 @@ describe("the address bar", () => {
     expect(loop.model.error).toBeNull();
   });
 });
+
+describe("daily dump templates", () => {
+  it("makes one editable dated note, keeps the template, and links back to the selected day", async () => {
+    const loop = createLoop(localOnly(), root);
+    const previous = "dump/2023-11-12.md";
+    const today = "dump/2023-11-13.md";
+    const template = "templates/Workout.md";
+    const body = "# Workout — {{date}}\n\n- [ ] Warm up\n";
+    const dated = "daily/2023-11-12 Workout.md";
+    loop.propose({ kind: "hydrated", notes: [
+      record(today, "Something today\n"), record(previous, "Something yesterday\n"), record(template, body),
+    ] });
+    loop.propose({ kind: "dumpOpened", path: previous });
+    await settle(loop);
+    const picker = () => root.querySelector<HTMLButtonElement>(".dump-template-button")!;
+    const choose = () => {
+      picker().click();
+      return paint();
+    };
+    const use = () => {
+      root.querySelector<HTMLFormElement>('[aria-labelledby="dump-template-title"]')!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      return settle(loop);
+    };
+
+    await choose();
+    expect(root.querySelector<HTMLInputElement>('input[name="day"]')?.value).toBe("2023-11-12");
+    await use();
+    expect(loop.model.openPath).toBe(dated);
+    expect(loop.model.preview).toBe(false);
+    expect(loop.model.notes.get(template)?.body).toBe(body);
+    expect(loop.model.notes.get(today)?.body).toBe("Something today\n");
+    const linked = `[[${dated}]]\n\nSomething yesterday\n`;
+    expect(loop.model.notes.get(previous)?.body).toBe(linked);
+    const saved = await getAll(theDb());
+    expect(saved.find(note => note.path === previous)?.body).toBe(linked);
+    expect(saved.find(note => note.path === dated)?.body).toBe("# Workout — 2023-11-12\n\n- [ ] Warm up\n");
+
+    loop.propose({ kind: "edited", path: dated, body: "A completed workout" });
+    await settle(loop);
+    root.querySelector<HTMLButtonElement>(".backlinks button")!.click();
+    await settle(loop);
+    expect(loop.model.mode).toBe("dump");
+    await choose();
+    await use();
+    expect(loop.model.openPath).toBe(dated);
+    expect(loop.model.notes.get(dated)?.body).toBe("A completed workout");
+    expect(loop.model.notes.get(previous)?.body).toBe(linked);
+    loop.dispose();
+  });
+});

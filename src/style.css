@@ -344,6 +344,11 @@ not about wherever you are. */
 .update { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .update button { flex: none; }
 .dump { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; max-width: 720px; margin: 0 auto; }
+.dump-tools { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.dump-template-button {
+  min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--text); font: inherit; cursor: pointer;
+}
 /* Every open box, grouped by file. Rows reuse the check-in shape — a 22px
    target beside a full-width button — so a thumb trained on one already
    knows the other. Done rows hide in a native disclosure: no state to keep,
