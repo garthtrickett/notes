@@ -342,3 +342,35 @@ describe("finding text in a note", () => {
     handle.destroy();
   });
 });
+
+describe("checklists in a note", () => {
+  test("taps the selected box, saves its Markdown, and supports undo", () => {
+    const before = "## Set 1\n\n- [ ] Hamstring stretch\n\n## Set 2\n\n- [ ] Hamstring stretch\n";
+    const edits: string[] = [];
+    const { handle } = openEditor(before, undefined, { onEdit: body => edits.push(body) });
+    const boxes = () => [...handle.dom.querySelectorAll<HTMLInputElement>("input.cm-md-task-checkbox")];
+
+    expect(boxes()).toHaveLength(2);
+    expect(boxes()[1]?.getAttribute("aria-label")).toBe("Hamstring stretch");
+    boxes()[1]!.click();
+    expect(handle.doc()).toBe(before.replace("## Set 2\n\n- [ ]", "## Set 2\n\n- [x]"));
+    expect(edits).toEqual([handle.doc()]);
+    expect(boxes().map(box => box.checked)).toEqual([false, true]);
+    expect(handle.undo()).toBe(true);
+    expect(handle.doc()).toBe(before);
+    expect(boxes().map(box => box.checked)).toEqual([false, false]);
+    handle.destroy();
+  });
+
+  test("updates the marker after edits that move it and leaves waiting tasks disabled", () => {
+    const sample = '- [ ] Waiting <!-- notes-task {"id":"b","after":"a"} -->\n- [ ] Ready';
+    const { handle } = openEditor(sample);
+    handle.setDoc("Header\n\n" + sample);
+    const boxes = [...handle.dom.querySelectorAll<HTMLInputElement>("input.cm-md-task-checkbox")];
+    expect(boxes[0]?.disabled).toBe(true);
+    boxes[0]!.click();
+    boxes[1]!.click();
+    expect(handle.doc()).toBe("Header\n\n" + sample.replace("- [ ] Ready", "- [x] Ready"));
+    handle.destroy();
+  });
+});

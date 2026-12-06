@@ -66,18 +66,8 @@ describe("tasksIn", () => {
       "- [ ] open\n- [x] shut\n\n```\n- [ ] code\n```\n\n- ☐ fancy\n- [ ] two\n";
     const refs = tasksIn(body, "a.md");
     const spans = spansFor(body, () => null);
-    const painted = spans.filter(
-      (s) =>
-        s.kind === "mark" &&
-        (s.class === "cm-md-task-open" || s.class === "cm-md-task-done"),
-    );
-    // One painted mark per box, each sitting on a ref's flip character.
-    expect(painted.length).toBe(refs.length);
-    for (const ref of refs) {
-      expect(
-        painted.some((s) => s.kind === "mark" && s.from <= ref.marker && ref.marker < s.to),
-      ).toBe(true);
-    }
+    const painted = spans.filter(s => s.kind === "task");
+    expect(painted.map(s => s.from + 1)).toEqual(refs.map(ref => ref.marker));
   });
 });
 

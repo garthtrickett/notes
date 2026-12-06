@@ -5,8 +5,8 @@
 // adapter that turns these into real decorations lives in editor.ts and holds no
 // decisions of its own.
 //
-// The Ulysses rule is the whole design: markup is *dimmed*, never removed, so
-// nothing appears or disappears as the caret moves and nothing reflows.
+// Markup is normally dimmed. Pictures and checklist markers have interactive
+// replacements whose source stays in the editor document.
 
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import type { SyntaxNode } from "@lezer/common";
@@ -16,6 +16,7 @@ export type Span =
   // A whole line, for things that change its metrics — only headings do.
   | { readonly kind: "line"; readonly from: number; readonly class: string }
   | { readonly kind: "mark"; readonly from: number; readonly to: number; readonly class: string }
+  | { readonly kind: "task"; readonly from: number; readonly to: number }
   | {
       readonly kind: "image";
       readonly from: number;
@@ -228,17 +229,7 @@ export const spansFor = (
       }
 
       if (node.name === "TaskMarker") {
-        // `[x]` in three parts, so the brackets can dim while the mark itself
-        // stays legible.
-        const done = doc[node.from + 1] !== " ";
-        spans.push({ kind: "mark", from: node.from, to: node.from + 1, class: "cm-md-mark" });
-        spans.push({
-          kind: "mark",
-          from: node.from + 1,
-          to: node.to - 1,
-          class: done ? "cm-md-task-done" : "cm-md-task-open",
-        });
-        spans.push({ kind: "mark", from: node.to - 1, to: node.to, class: "cm-md-mark" });
+        spans.push({ kind: "task", from: node.from, to: node.to });
         return;
       }
 
