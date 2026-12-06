@@ -206,10 +206,10 @@ public class VaultWatch extends JobService {
         edit.apply();
     }
 
-    // The app's trash and archive are not triage (tasksInVault skips them).
+    // Unfiled tasks are live only outside trash, archive and template sources.
     private static boolean hidden(String path) {
         return path.equals(".trash") || path.startsWith(".trash/")
-            || path.equals(".archive") || path.startsWith(".archive/");
+            || path.equals(".archive") || path.startsWith(".archive/") || path.startsWith("templates/");
     }
 
     private static String blob(String base, String sha, String token) throws IOException, JSONException {

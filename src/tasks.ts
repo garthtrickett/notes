@@ -9,6 +9,7 @@
 
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import type { Note } from "./model.ts";
+import { isTemplatePath } from "./templates.ts";
 import { isArchivePath, isTrashPath } from "./paths.ts";
 import { alarmWanted, nextOccurrence, reminderIn, repeatIn, titleWithout, withReminder, stampOf } from "./reminders.ts";
 import { readRepeatMeta, withRepeatMeta } from "./repeat-meta.ts";
@@ -96,7 +97,7 @@ export const tasksInVault = (
 ): { path: string; refs: TaskRef[] }[] => {
   const groups: { path: string; refs: TaskRef[] }[] = [];
   for (const [path, note] of notes) {
-    if (note.deleted || isTrashPath(path) || isArchivePath(path)) continue;
+    if (note.deleted || isTrashPath(path) || isArchivePath(path) || isTemplatePath(path)) continue;
     const refs = cache.forNote(path, note.body);
     if (refs.length > 0) groups.push({ path, refs });
   }

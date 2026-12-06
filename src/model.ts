@@ -13,10 +13,11 @@ import type { Theme } from "./theme.ts";
 import type { ViewLocation } from "./view-location.ts";
 import { emptyAudio, isAudioProposal, presentAudio, type AudioModel, type AudioProposal } from "./audio-model.ts";
 import type { Revision, SyncError } from "./github.ts";
-import { resolveLink, rewriteLinks } from "./links.ts";
+import { extractLinks, resolveLink, rewriteLinks } from "./links.ts";
 import { describeProblem, normalizePath, pathProblem, type PathProblem } from "./paths.ts";
 import { buildTree, type TreeNode } from "./tree.ts";
-import { isDumpPath } from "./dump.ts";
+import { DUMP_DIR, isDumpPath } from "./dump.ts";
+import { datedTemplatePath } from "./templates.ts";
 import { insertAt, isAttachmentPath } from "./attachments.ts";
 import {
   ARCHIVE,
@@ -95,6 +96,7 @@ export type Modal =
   | { readonly kind: "capture" }
   | { readonly kind: "history" }
   | { readonly kind: "newNote"; readonly draft?: NotePathDraft }
+  | { readonly kind: "dumpTemplate"; readonly day: string }
   | { readonly kind: "open" }
   | { readonly kind: "confirmDelete"; readonly path: string; readonly folder: boolean };
 export type Encoding = "utf8" | "base64";
@@ -247,7 +249,8 @@ export type Proposal = AudioProposal
   | { readonly kind: "hydrated"; readonly notes: readonly Note[] }
   | { readonly kind: "opened"; readonly path: string }
   | { readonly kind: "dumpOpened"; readonly path: string }
-  | { readonly kind: "created"; readonly path: string }
+  | { readonly kind: "created"; readonly path: string; readonly body?: string }
+  | { readonly kind: "dumpTemplateUsed"; readonly day: string; readonly template: string }
   | { readonly kind: "notePathChanged"; readonly path: string }
   | { readonly kind: "noteFolderMoved"; readonly delta: number }
   | { readonly kind: "noteFolderCompleted"; readonly path: string }
@@ -744,6 +747,52 @@ export const present = (m: Model, p: Proposal): Rejection | null => {
       return null;
     }
 
+    case "dumpTemplateUsed": {
+      if (!m.hydrated || m.modal?.kind !== "dumpTemplate" || m.mode !== "dump") {
+        return reject("Open the daily template picker first.");
+      }
+      const fail = (message: string): Rejection => {
+        m.error = message;
+        return reject(message);
+      };
+      const template = m.notes.get(p.template);
+      const path = datedTemplatePath(p.template, p.day);
+      if (path === null) return fail("Choose a template and a valid date.");
+      if (!template || template.deleted || template.encoding !== "utf8") {
+        return fail("That template is no longer available.");
+      }
+      const dumpPath = `${DUMP_DIR}/${p.day}.md`;
+      const dump = m.notes.get(dumpPath);
+      const dated = m.notes.get(path);
+      // Validate both paths before writing either file. The loop will save the
+      // resulting dirty records together in one local transaction.
+      for (const [target, existing] of [[path, dated], [dumpPath, dump]] as const) {
+        if (existing && !existing.deleted) {
+          if (existing.encoding !== "utf8") return fail(`${target} is not a text note.`);
+        } else {
+          const checked = checkPath(m, target);
+          if (checked.problem !== null) return refusePath(m, checked.path, checked.problem);
+        }
+      }
+      if (!dated || dated.deleted) {
+        present(m, { kind: "created", path, body: template.body.replaceAll("{{date}}", p.day) });
+      }
+      const old = dump && !dump.deleted ? dump.body : "";
+      const linked = extractLinks(old).some(link => {
+        const resolved = resolveLink(link, m.notes);
+        return resolved.kind === "found" && resolved.path === path;
+      });
+      if (!linked) {
+        const link = `[[${path}]]`;
+        const body = old === "" ? `${link}\n` : `${link}\n\n${old}`;
+        if (dump && !dump.deleted) present(m, { kind: "edited", path: dumpPath, body });
+        else present(m, { kind: "created", path: dumpPath, body });
+      }
+      m.modal = null;
+      m.preview = false;
+      return present(m, { kind: "opened", path });
+    }
+
     case "created": {
       const checked = checkPath(m, p.path);
       if (checked.problem !== null) {
@@ -762,7 +811,7 @@ export const present = (m: Model, p: Proposal): Rejection | null => {
       m.forgotten.delete(path);
       m.notes.set(path, {
         path,
-        body: "",
+        body: p.body ?? "",
         baseSha: null,
         pending: true,
         deleted: false,

@@ -1,4 +1,5 @@
 import { scheduledTask } from "./tasks.ts";
+import { isTemplatePath } from "./templates.ts";
 // The daily check-in nudges, on a native shell. Everything here is behind
 // Capacitor.isNativePlatform(): on the web — PWA included — this module loads
 // but does nothing. A closed tab cannot wake a phone, and there is no web API
@@ -434,7 +435,7 @@ export const knownShas = (
 ): Record<string, string> => {
   const shas: Record<string, string> = {};
   for (const n of notes) {
-    if (n.deleted || n.baseSha === null || n.encoding !== "utf8" || !n.path.endsWith(".md")) continue;
+    if (n.deleted || n.baseSha === null || n.encoding !== "utf8" || !n.path.endsWith(".md") || isTemplatePath(n.path)) continue;
     shas[n.path] = n.baseSha;
   }
   return shas;
