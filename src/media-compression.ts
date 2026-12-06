@@ -2,6 +2,7 @@ import {
   BlobSource, BufferTarget, Conversion, Input, MP4, Output, VideoSample,
   VideoSampleSource, WEBM, WebMOutputFormat,
 } from "mediabunny";
+import { GifReader } from "omggif";
 
 const profiles = [{ edge: 1280, budget: 0.85 }, { edge: 720, budget: 0.65 }];
 const audioBitrate = 64_000;
@@ -16,9 +17,10 @@ const fit = async (
   duration: number,
   sound: boolean,
   encode: (edge: number, bitrate: number) => Promise<ArrayBuffer | null>,
+  attempts = profiles,
 ): Promise<ArrayBuffer | null> => {
   if (!Number.isFinite(duration) || duration <= 0) throw new Error("Invalid clip duration.");
-  for (const { edge, budget } of profiles) {
+  for (const { edge, budget } of attempts) {
     // Codecs target a bitrate rather than guaranteeing the final size.
     // Leave room for variation and container data, then measure the result.
     const bitrate = Math.min(4_000_000, Math.floor(limit * 8 * budget / duration) - (sound ? audioBitrate : 0));
@@ -63,53 +65,65 @@ const compressVideo = async (file: Blob, limit: number): Promise<ArrayBuffer | n
 };
 
 const compressGif = async (file: Blob, limit: number): Promise<ArrayBuffer | null> => {
-  if (typeof ImageDecoder === "undefined") throw new Error("Animated image decoding is unavailable.");
-  const decoder = new ImageDecoder({ data: file.stream(), type: "image/gif" });
-  try {
-    await Promise.all([decoder.tracks.ready, decoder.completed]);
-    const count = decoder.tracks.selectedTrack?.frameCount ?? 0;
-    const durations: number[] = [];
-    let width = 0;
-    let height = 0;
-    let duration = 0;
-    for (let frameIndex = 0; frameIndex < count; frameIndex++) {
-      const { image } = await decoder.decode({ frameIndex });
-      width = image.displayWidth;
-      height = image.displayHeight;
-      const seconds = (image.duration || 100_000) / 1e6;
-      image.close();
-      durations.push(seconds);
-      duration += seconds;
-    }
-    return await fit(limit, duration, false, async (edge, bitrate) => {
-      const size = dimensions(width, height, edge);
-      const target = new BufferTarget();
-      const output = new Output({ format: new WebMOutputFormat(), target });
-      const source = new VideoSampleSource({ codec: "vp8", bitrate, transform: { ...size, fit: "contain" } });
-      output.addVideoTrack(source);
-      let timestamp = 0;
-      try {
-        await output.start();
-        for (const [frameIndex, duration] of durations.entries()) {
-          const { image } = await decoder.decode({ frameIndex });
-          const sample = new VideoSample(image, { timestamp, duration });
-          try {
-            await source.add(sample);
-          } finally {
-            sample.close();
-          }
-          timestamp += duration;
-        }
-        await output.finalize();
-        return target.buffer;
-      } catch (error) {
-        await output.cancel();
-        throw error;
-      }
-    });
-  } finally {
-    decoder.close();
+  // Parse frame timings and compose GIFs independently of ImageDecoder,
+  // whose animated GIF handling varies between browsers.
+  const gif = new GifReader(new Uint8Array(await file.arrayBuffer()));
+  const { width, height } = gif;
+  if (width === 0 || height === 0 || width * height > 16_777_216) {
+    throw new Error("GIF canvas dimensions are unsupported.");
   }
+  const frames = Array.from({ length: gif.numFrames() }, (_, index) => gif.frameInfo(index));
+  if (frames.some(frame => frame.x + frame.width > width || frame.y + frame.height > height)) {
+    throw new Error("A GIF frame lies outside its canvas.");
+  }
+  // As in browser playback, missing and extremely short delays default to 100 ms.
+  const durations = frames.map(frame => frame.delay < 2 ? 0.1 : frame.delay / 100);
+  const totalDuration = durations.reduce((total, seconds) => total + seconds, 0);
+  // A smaller GIF can still be hard to encode at its original resolution.
+  // On the retry, reduce its pixel count even if it was already below 720p.
+  const gifProfiles = [
+    { edge: 1280, budget: 0.8 },
+    { edge: Math.min(720, Math.floor(Math.max(width, height) * 0.65)), budget: 0.48 },
+  ];
+  return fit(limit, totalDuration, false, async (edge, bitrate) => {
+    const size = dimensions(width, height, edge);
+    const target = new BufferTarget();
+    const output = new Output({ format: new WebMOutputFormat(), target });
+    const source = new VideoSampleSource({
+      codec: "vp8", bitrate, bitrateMode: "constant",
+      ...(size.width === width && size.height === height ? {} : { transform: { ...size, fit: "contain" } }),
+    });
+    output.addVideoTrack(source);
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    let timestamp = 0;
+    try {
+      await output.start();
+      for (const [index, frame] of frames.entries()) {
+        const duration = durations[index]!;
+        const previous = frame.disposal === 3 ? pixels.slice() : null;
+        gif.decodeAndBlitFrameRGBA(index, pixels);
+        const sample = new VideoSample(pixels, { timestamp, duration, codedWidth: width, codedHeight: height, format: "RGBA" });
+        try {
+          await source.add(sample);
+        } finally {
+          sample.close();
+        }
+        if (previous !== null) pixels.set(previous);
+        if (frame.disposal === 2) {
+          for (let row = frame.y; row < frame.y + frame.height; row++) {
+            const start = 4 * (row * width + frame.x);
+            pixels.fill(0, start, start + 4 * frame.width);
+          }
+        }
+        timestamp += duration;
+      }
+      await output.finalize();
+      return target.buffer;
+    } catch (error) {
+      await output.cancel();
+      throw error;
+    }
+  }, gifProfiles);
 };
 
 export const compressMedia = (file: Blob, type: string, limit: number): Promise<ArrayBuffer | null> =>
