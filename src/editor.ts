@@ -33,6 +33,8 @@ import {
   MIN_IMAGE_WIDTH,
   resizeImageAt,
 } from "./decorate.ts";
+import { flipTask, taskAtMarker, type TaskRef } from "./tasks.ts";
+import { taskWaiting } from "./task-meta.ts";
 
 export interface EditorHooks {
   // Live, because an attachment can arrive while the note is open.
@@ -219,6 +221,50 @@ const resizeHandle = (view: EditorView, box: HTMLElement): HTMLElement => {
 // and a selection that looks like it stops above the picture actually reaches
 // into it, so deleting eats a couple of characters out of the middle of the
 // reference and leaves broken markdown where the image was.
+class TaskWidget extends WidgetType {
+  constructor(readonly task: TaskRef) { super(); }
+
+  private get blocked(): boolean { return !this.task.done && taskWaiting(this.task); }
+
+  override eq(other: TaskWidget): boolean {
+    return this.task.marker === other.task.marker && this.task.done === other.task.done &&
+      this.task.title === other.task.title && this.blocked === other.blocked;
+  }
+
+  private paint(box: HTMLInputElement): void {
+    box.dataset.marker = String(this.task.marker);
+    box.checked = this.task.done;
+    box.disabled = this.blocked;
+    box.setAttribute("aria-label", this.task.title || "Checklist item");
+  }
+
+  override updateDOM(dom: HTMLElement): boolean {
+    if (!(dom instanceof HTMLInputElement)) return false;
+    this.paint(dom);
+    return true;
+  }
+
+  override toDOM(view: EditorView): HTMLElement {
+    const box = view.dom.ownerDocument.createElement("input");
+    box.type = "checkbox";
+    box.className = "cm-md-task-checkbox";
+    this.paint(box);
+    box.addEventListener("change", () => {
+      const doc = view.state.doc.toString();
+      const marker = Number(box.dataset.marker);
+      const checked = doc[marker] !== " ";
+      if (!view.dom.contains(box) || box.checked === checked) return;
+      const next = flipTask(doc, taskAtMarker(doc, "", marker - 1));
+      if (next === doc) {
+        box.checked = checked;
+        return;
+      }
+      view.dispatch({ changes: { from: marker, to: marker + 1, insert: next[marker]! }, userEvent: "input" });
+    });
+    return box;
+  }
+}
+
 interface Built {
   readonly decorations: DecorationSet;
   readonly atomics: DecorationSet;
@@ -251,11 +297,12 @@ const buildDecorations = (
     } else if (span.kind === "mark") {
       ranges.push(Decoration.mark({ class: span.class }).range(span.from, span.to));
     } else {
-      // Replace, not remove: the markdown is still in the document, so a
-      // selection dragged across the picture copies the reference with it.
-      const replace = Decoration.replace({
-        widget: new ImageWidget(span.src, span.alt, span.video, span.width),
-      });
+      // Replacement widgets keep their Markdown in the underlying document
+      // and let the caret move across each marker or image as a unit.
+      const widget = span.kind === "task"
+        ? new TaskWidget(taskAtMarker(doc, "", span.from))
+        : new ImageWidget(span.src, span.alt, span.video, span.width);
+      const replace = Decoration.replace({ widget });
       ranges.push(replace.range(span.from, span.to));
       atomic.push(replace.range(span.from, span.to));
     }

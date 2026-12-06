@@ -919,14 +919,15 @@ kbd {
   border-bottom: 1px solid currentColor;
 }
 
-.cm-md-task-open {
-  opacity: 0.5;
+.cm-host .cm-md-task-checkbox {
+  width: 22px;
+  height: 22px;
+  margin: 0 4px 0 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
-
-.cm-md-task-done {
-  color: var(--link);
-  font-weight: 700;
-}
+.cm-host .cm-md-task-checkbox:disabled { cursor: default; }
 
 .cm-md-struck {
   opacity: 0.55;

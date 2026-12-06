@@ -42,6 +42,30 @@ export interface TaskRef {
   readonly invalidLink?: boolean;
 }
 
+// The caller has already identified a TaskMarker with the Markdown parser.
+export const taskAtMarker = (body: string, path: string, from: number, taskFrom = from): TaskRef => {
+  const marker = from + 1;
+  const titleFrom = from + 3;
+  const end = body.indexOf("\n", titleFrom);
+  const titleTo = end < 0 ? body.length : end;
+  const raw = body.slice(titleFrom, titleTo);
+  const link = readTaskLink(raw);
+  const stamp = reminderIn(raw), repeat = repeatIn(raw), completion = readRepeatMeta(raw);
+  const nextAt = completion ? reminderIn(completion.next) : null;
+  const pending = completion && stamp !== null && completion.stamp === stampOf(stamp) &&
+    completion.repeat === repeat && nextAt !== null && nextAt > stamp;
+  return {
+    path, from: taskFrom, marker, titleFrom, titleTo,
+    done: body[marker] !== " ",
+    title: titleWithout(raw),
+    remindAt: stamp,
+    alarm: alarmWanted(raw),
+    repeat,
+    ...(pending ? { nextRepeatAt: nextAt as number } : {}),
+    ...(link === undefined ? (raw.includes("<!-- notes-task") ? { invalidLink: true } : {}) : { link }),
+  };
+};
+
 // Every task in one file. Identity is (path, from), good only for the paint
 // that computed it: offsets die on the next keystroke, so refs are scanned,
 // rendered and proposed within one pass and never stored.
@@ -56,30 +80,7 @@ export const tasksIn = (body: string, path: string): TaskRef[] => {
         marker = marker.nextSibling;
       }
       if (marker === null) return;
-      // The grammar guarantees "[x]": bracket, mark, bracket. decorate.ts
-      // reads the same middle character to decide done.
-      const at = marker.from + 1;
-      let end = body.indexOf("\n", marker.to);
-      if (end === -1) end = body.length;
-      const raw = body.slice(marker.to, end);
-      const link = readTaskLink(raw);
-      const stamp = reminderIn(raw), repeat = repeatIn(raw), completion = readRepeatMeta(raw);
-      const nextAt = completion ? reminderIn(completion.next) : null;
-      const pending = completion && stamp !== null && completion.stamp === stampOf(stamp) && completion.repeat === repeat && nextAt !== null && nextAt > stamp;
-      refs.push({
-        path,
-        from: node.from,
-        marker: at,
-        done: body[at] !== " ",
-        title: titleWithout(raw),
-        remindAt: reminderIn(raw),
-        alarm: alarmWanted(raw),
-        repeat,
-        ...(pending ? { nextRepeatAt: nextAt as number } : {}),
-        titleFrom: marker.to,
-        titleTo: end,
-        ...(link === undefined ? (raw.includes("<!-- notes-task") ? { invalidLink: true } : {}) : { link }),
-      });
+      refs.push(taskAtMarker(body, path, marker.from, node.from));
     },
   });
   return refs;

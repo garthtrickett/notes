@@ -188,16 +188,12 @@ describe("tables", () => {
 describe("tasks", () => {
   const doc = "- [x] done thing\n- [ ] todo thing";
 
-  test("the brackets dim and the mark inside does not", () => {
-    const spans = spansFor(doc, noImages);
-    expect(spans).toContainEqual({ kind: "mark", from: 2, to: 3, class: "cm-md-mark" });
-    expect(spans).toContainEqual({ kind: "mark", from: 3, to: 4, class: "cm-md-task-done" });
-    expect(spans).toContainEqual({ kind: "mark", from: 4, to: 5, class: "cm-md-mark" });
-  });
-
-  test("an open box is styled differently from a done one", () => {
-    const spans = spansFor(doc, noImages);
-    expect(spans).toContainEqual({ kind: "mark", from: 20, to: 21, class: "cm-md-task-open" });
+  test("short task markers become widgets while code stays literal", () => {
+    const spans = spansFor(doc + "\n\n```\n- [ ] code\n```", noImages);
+    expect(spans.filter(s => s.kind === "task")).toEqual([
+      { kind: "task", from: 2, to: 5 },
+      { kind: "task", from: 19, to: 22 },
+    ]);
   });
 
   test("a completed item's text is struck, and its box is not", () => {
