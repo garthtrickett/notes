@@ -145,7 +145,7 @@ describe("adding a photo inside a note", () => {
     await loop.flush();
     const editor = EditorView.findFromDOM(root.querySelector(".cm-host")!)!;
     editor.dispatch({ selection: EditorSelection.cursor(7) });
-    button("Add photo").click();
+    button("Add media").click();
     pick([new File(["source"], "photo.jpg", { type: "image/jpeg" })]);
     loop.propose({ kind: "opened", path: "second.md" });
     loop.propose({ kind: "edited", path: "first.md", body: "before after plus typing" });
@@ -159,9 +159,9 @@ describe("adding a photo inside a note", () => {
     const loop = await start();
     loop.propose({ kind: "created", path: "note.md" });
     await loop.flush();
-    button("Add photo").click();
+    button("Add media").click();
     const input = root.querySelector<HTMLInputElement>("[data-photo-picker]")!;
-    expect(input.accept).toBe("image/*");
+    expect(input.accept).toBe("image/*,video/mp4,video/webm,.mp4,.webm");
     input.dispatchEvent(new Event("cancel"));
     await loop.flush();
     expect(root.querySelector("[data-photo-picker]")).toBeNull();

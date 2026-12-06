@@ -281,8 +281,8 @@ const editor = (model: Model, ctx: ViewCtx) => {
       >
         History <kbd>H</kbd>
       </button>
-      <button class="toggle photo-action" title="Choose photos to add to this note" ?disabled=${model.photosBusy > 0}
-        @click=${() => ctx.onAddPhoto?.(false)}>Add photo</button>
+      <button class="toggle photo-action" title="Choose photos or videos to add to this note" ?disabled=${model.photosBusy > 0}
+        @click=${() => ctx.onAddPhoto?.(false)}>Add media</button>
       ${ctx.photoCaptureSupported ? html`<button class="toggle photo-action" title="Take a photo for this note" ?disabled=${model.photosBusy > 0}
         @click=${() => ctx.onAddPhoto?.(true)}>Take photo</button>` : nothing}
       <button
@@ -471,7 +471,7 @@ const syncMessage = (model: Model): string | null => {
 };
 
 const status = (model: Model) => {
-  const message = model.photosBusy > 0 ? "Adding photos…" : syncMessage(model);
+  const message = model.photosBusy > 0 ? "Adding media…" : syncMessage(model);
   return message === null
     ? nothing
     : html`<p class="status" role="status">${message}</p>`;
