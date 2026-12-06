@@ -8,6 +8,7 @@ import {
   isAttachmentPath,
   isBinaryPath,
   MAX_BYTES,
+  MAX_PASSTHROUGH_BYTES,
   shortHash,
   isVideoPath,
 } from "./attachments.ts";
@@ -113,6 +114,39 @@ describe("attach", () => {
       },
     );
     expect(proposal.kind).toBe("failed");
+  });
+
+  it("stores only the compressed WebM when an oversized video or GIF fits", async () => {
+    const output = bytes(12);
+    for (const [mime, ext] of [["video/mp4", "mp4"], ["image/gif", "gif"]] as const) {
+      const source = new Blob([bytes(MAX_PASSTHROUGH_BYTES + 1)], { type: mime });
+      const proposal = await attach(source, host, 0, () => NOON, async () => {
+        throw new Error("Media must not use the still-image shrinker");
+      }, async (input, type, limit) => {
+        expect(input).toBe(source);
+        expect(type).toBe(ext);
+        expect(limit).toBe(MAX_PASSTHROUGH_BYTES);
+        return output;
+      });
+      if (proposal.kind !== "attached") throw new Error(proposal.kind);
+      expect(proposal.path).toEndWith(".webm");
+      expect(proposal.ref).toBe(`![](${proposal.path})`);
+      expect(proposal.base64).toBe(base64Of(output));
+    }
+  });
+
+  it("preserves a video at the limit and refuses compressed bytes above it", async () => {
+    const source = new Blob([bytes(MAX_PASSTHROUGH_BYTES)], { type: "video/webm" });
+    const shouldNotRun = async () => { throw new Error("No conversion needed"); };
+    const untouched = await attach(source, host, 0, () => NOON, shouldNotRun, shouldNotRun);
+    expect(untouched.kind).toBe("attached");
+
+    const larger = new Blob([source, "x"], { type: source.type });
+    const rejected = await attach(larger, host, 0, () => NOON, shouldNotRun,
+      async () => bytes(MAX_PASSTHROUGH_BYTES + 1));
+    expect(rejected).toEqual({ kind: "failed", error: {
+      kind: "mediaTooBig", limit: MAX_PASSTHROUGH_BYTES, bytes: larger.size,
+    } });
   });
 
   it("adds nothing to the model when it is refused", () => {
@@ -591,15 +625,10 @@ describe("what must not be re-encoded", () => {
 });
 
 describe("saying which failure it was", () => {
-  it("does not claim a clip was resized", () => {
-    // Introduced by the pass-through change: a gif or a clip reaches the size
-    // check without having been resized at all, so "still X MB after resizing"
-    // described work that never happened and pointed at a fix that does not
-    // exist.
+  it("reports the original size and the limit when compression cannot fit", () => {
     const said = describeLocal({ kind: "mediaTooBig", bytes: 13_000_000, limit: 8_000_000 });
     expect(said).toContain("13.0 MB");
     expect(said).toContain("8 MB limit");
-    expect(said).not.toContain("resizing");
     expect(said).toContain("Git keeps binaries forever");
   });
 

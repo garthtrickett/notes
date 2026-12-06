@@ -432,45 +432,47 @@ export const attach = async (
   cursor: number,
   now: () => number,
   shrink: Shrinker,
+  compress: typeof import("./media-compression.ts").compressMedia =
+    async (...args) => (await import("./media-compression.ts")).compressMedia(...args),
 ): Promise<Proposal> => {
-  // An animation or a clip is kept as it arrived. Shrinking means drawing one
-  // frame onto a canvas, which turns a GIF into a still and cannot read a video
-  // at all — so the thing that makes a photo cheap is the thing that breaks
-  // these.
   const through = passesThrough(file.type, "name" in file ? String((file as File).name) : "");
-  const bytes = through === null
-    ? await attemptAsync(
-        () => shrink(file),
-        (cause): LocalError => ({ kind: "imageUnreadable", cause: String(cause) }),
-      )
-    : await attemptAsync(
-        () => file.arrayBuffer(),
-        (cause): LocalError => ({ kind: "imageUnreadable", cause: String(cause) }),
-      );
+  const limit = through === null ? MAX_BYTES : MAX_PASSTHROUGH_BYTES;
+  const oversize = through !== null && file.size > limit;
+  const bytes = await attemptAsync(
+    () => {
+      if (oversize) return compress(file, through, limit);
+      return through === null ? shrink(file) : file.arrayBuffer();
+    },
+    (cause): LocalError => oversize
+      ? { kind: "mediaCompressionFailed", limit, cause: String(cause) }
+      : { kind: "imageUnreadable", cause: String(cause) },
+  );
   if (!bytes.ok) return { kind: "failed", error: bytes.error };
 
-  const limit = through === null ? MAX_BYTES : MAX_PASSTHROUGH_BYTES;
-  if (bytes.value.byteLength > limit) {
+  const prepared = bytes.value;
+  const size = prepared?.byteLength ?? file.size;
+  if (prepared === null || size > limit) {
     return {
       kind: "failed",
       error:
         through === null
-          ? { kind: "imageTooBig", bytes: bytes.value.byteLength }
-          : { kind: "mediaTooBig", bytes: bytes.value.byteLength, limit },
+          ? { kind: "imageTooBig", bytes: size }
+          : { kind: "mediaTooBig", bytes: file.size, limit },
     };
   }
 
   const hash = await attemptAsync(
-    () => shortHash(bytes.value),
+    () => shortHash(prepared),
     (cause): LocalError => ({ kind: "imageUnreadable", cause: String(cause) }),
   );
   if (!hash.ok) return { kind: "failed", error: hash.error };
 
-  const path = attachmentPath(now(), hash.value, through ?? "webp");
+  const ext = oversize ? "webm" : through ?? "webp";
+  const path = attachmentPath(now(), hash.value, ext);
   return {
     kind: "attached",
     path,
-    base64: base64Of(bytes.value),
+    base64: base64Of(prepared),
     into: into.path,
     // The model does the insertion, against the note as it is when the image is
     // ready rather than as it was when the paste happened.

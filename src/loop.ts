@@ -33,6 +33,7 @@ import { advanceTaskLinks, guardedTasks } from "./task-links.ts";
 import { askToRemind, reminderSetKey, remindersDeliverable, knownShas, syncAlarms, syncTaskReminders, syncWebReminders } from "./notify.ts";
 import type { CheckinSlot } from "./checkins.ts";
 import { createMedia } from "./media.ts";
+import { isAttachableFile } from "./attachments.ts";
 import type { VaultConfig } from "./view-settings.ts";
 import { createEditor, type EditorHandle } from "./editor.ts";
 import { followLink, resolveLink } from "./links.ts";
@@ -201,11 +202,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     }
   };
 
-  // Where the caret is differs by surface; what to do with a pasted image does
-  // not (never duplicate rules).
-  // The clipboard and a drag hand over an image differently; what happens to it
-  // afterwards is the same (never duplicate rules).
-  const attachImage = (file: File, path: string, caret: number | null): Promise<number> => {
+  const attachMedia = (file: File, path: string, caret: number | null): Promise<number> => {
     const note = model.notes.get(path);
     if (!note || note.deleted) return Promise.resolve(0);
     propose({ kind: "photoWorkStarted" });
@@ -244,7 +241,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     let caret = model.preview ? note.body.length : cm.caret();
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/*";
+    input.accept = camera ? "image/*" : "image/*,video/mp4,video/webm,.mp4,.webm";
     input.multiple = !camera;
     input.hidden = true;
     input.setAttribute("data-photo-picker", "");
@@ -254,7 +251,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
       const files = [...(input.files ?? [])];
       input.remove();
       track((async () => {
-        for (const file of files) caret += await attachImage(file, path, caret);
+        for (const file of files) caret += await attachMedia(file, path, caret);
       })());
     }, { once: true });
     root.append(input);
@@ -370,15 +367,15 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     }).finally(() => { if (!disposed) propose({ kind: "photoWorkFinished" }); }));
   };
 
-  const pasteImage = (event: ClipboardEvent, path: string, caret: number | null) => {
+  const pasteMedia = (event: ClipboardEvent, path: string, caret: number | null) => {
     const file = [...(event.clipboardData?.items ?? [])]
-      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .filter((item) => item.kind === "file")
       .map((item) => item.getAsFile())
-      .find((f): f is File => f !== null);
+      .find((f): f is File => f !== null && isAttachableFile(f));
     if (!file) return; // a normal text paste; let the editor handle it
 
     event.preventDefault();
-    attachImage(file, path, caret);
+    attachMedia(file, path, caret);
   };
 
   // Which file a picture dropped at this position belongs in, and where in it.
@@ -417,14 +414,14 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     },
     onPaste: (event, caret) => {
       const spot = attachSpot(caret);
-      if (spot !== null) pasteImage(event, spot.path, spot.offset);
+      if (spot !== null) pasteMedia(event, spot.path, spot.offset);
     },
     onDropFiles: (files, caret) => {
-      const image = [...files].find((f) => f.type.startsWith("image/"));
+      const file = [...files].find(isAttachableFile);
       // Anything else is left to CodeMirror, which will drop its text in.
       const spot = attachSpot(caret);
-      if (image === undefined || spot === null) return false;
-      attachImage(image, spot.path, spot.offset);
+      if (file === undefined || spot === null) return false;
+      attachMedia(file, spot.path, spot.offset);
       return true;
     },
     onWikilink: (target) => {
@@ -902,7 +899,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     if (taskHasDate && rejection === null) {
       track(askToRemind().then(() => propose({ kind: "woke" })));
     }
-    // Self-update downloads follow the attachImage shape: the proposal moves
+    // Self-update downloads follow the attachMedia shape: the proposal moves
     // the state, the work after it is tracked, and whatever comes back is
     // another proposal. The installer itself is fire-and-forget — cancelling
     // it means nothing happened, which the idle state already describes.

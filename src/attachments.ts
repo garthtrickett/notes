@@ -50,15 +50,8 @@ const BINARY_EXTENSIONS = new Set(
   Object.keys(MEDIA_MIME).map((ext) => `.${ext}`),
 );
 
-// What must not be re-encoded, and why.
-//
-// canvasShrinker draws one frame onto a canvas and asks for webp back. For a
-// photo that is the point. For an animation it is the destruction of the thing
-// — an animated GIF comes out a still, which is what "gifs don't play" was —
-// and for a video createImageBitmap simply throws, so a clip could not be
-// attached at all.
-//
-// So these pass through untouched, at their own extension.
+// Preserve animated GIFs and video at their own extension when they fit.
+// Oversized files use the video compressor so the result keeps moving.
 const PASSTHROUGH: Readonly<Record<string, string>> = {
   gif: "image/gif",
   ...VIDEO_MIME,
@@ -75,6 +68,9 @@ export const passesThrough = (type: string, name: string): string | null => {
   const ext = name.slice(dot + 1).toLowerCase();
   return ext in PASSTHROUGH ? ext : null;
 };
+
+export const isAttachableFile = (file: File): boolean =>
+  file.type.startsWith("image/") || passesThrough(file.type, file.name) !== null;
 
 export const isVideoPath = (path: string): boolean => {
   const dot = path.lastIndexOf(".");
