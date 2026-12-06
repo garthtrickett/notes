@@ -10,6 +10,7 @@ import type { LocalError } from "./local-error.ts";
 import * as idb from "./idb.ts";
 import type { Encoding, Note, NoteRecord, Proposal } from "./model.ts";
 import type { Github, SyncError } from "./github.ts";
+import type { CompressionTrace } from "./media-compression.ts";
 import { appendEntry, dumpPathOf } from "./dump.ts";
 import { toggleCheckin, type CheckinSlot } from "./checkins.ts";
 import { mergeLines } from "./merge.ts";
@@ -438,15 +439,44 @@ export const attach = async (
   const through = passesThrough(file.type, "name" in file ? String((file as File).name) : "");
   const limit = through === null ? MAX_BYTES : MAX_PASSTHROUGH_BYTES;
   const oversize = through !== null && file.size > limit;
+  const media = oversize ? {
+    build: new URL(import.meta.url).pathname.split("/").pop(),
+    format: through,
+    inputBytes: file.size,
+    limitBytes: limit,
+    secureContext: globalThis.isSecureContext,
+    videoEncoder: typeof VideoEncoder !== "undefined",
+  } : null;
+  const stages: Record<string, number | string | boolean | null>[] = [];
+  const trace: CompressionTrace = (stage, details) => stages.push({ stage, ...details });
+  let errorType: string | null = null;
+  if (media !== null) console.info(`[Notes media] ${JSON.stringify({ ...media, result: "started" })}`);
   const bytes = await attemptAsync(
     () => {
-      if (oversize) return compress(file, through, limit);
+      if (oversize) {
+        trace("load-compressor");
+        return compress(file, through, limit, trace);
+      }
       return through === null ? shrink(file) : file.arrayBuffer();
     },
-    (cause): LocalError => oversize
-      ? { kind: "mediaCompressionFailed", limit, cause: String(cause) }
-      : { kind: "imageUnreadable", cause: String(cause) },
+    (cause): LocalError => {
+      if (oversize) {
+        // Only the exception type enters the console, never its raw message.
+        errorType = (cause instanceof Error || cause instanceof DOMException) &&
+          /^(?:[A-Z][A-Za-z]*Error|Error)$/.test(cause.name)
+          ? cause.name : "unknown";
+        return { kind: "mediaCompressionFailed", limit, cause: String(cause) };
+      }
+      return { kind: "imageUnreadable", cause: String(cause) };
+    },
   );
+  if (media !== null) {
+    const outputBytes = bytes.ok ? bytes.value?.byteLength ?? null : null;
+    const result = !bytes.ok ? "failed" : outputBytes === null || outputBytes > limit ? "over-limit" : "compressed";
+    const message = `[Notes media] ${JSON.stringify({ ...media, result, outputBytes, errorType, stages })}`;
+    if (result === "compressed") console.info(message);
+    else console.warn(message);
+  }
   if (!bytes.ok) return { kind: "failed", error: bytes.error };
 
   const prepared = bytes.value;

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   attachmentPath,
   base64Of,
@@ -147,6 +147,26 @@ describe("attach", () => {
     expect(rejected).toEqual({ kind: "failed", error: {
       kind: "mediaTooBig", limit: MAX_PASSTHROUGH_BYTES, bytes: larger.size,
     } });
+  });
+
+  it("reports a failed compression stage without the filename or exception message", async () => {
+    const source = new File([bytes(MAX_PASSTHROUGH_BYTES + 1)], "private-filename.gif", { type: "image/gif" });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const proposal = await attach(source, host, 0, () => NOON, async () => bytes(0),
+        async (_file, _type, _limit, trace) => {
+          trace("parse-gif");
+          throw new DOMException("private-exception-message", "NotSupportedError");
+        });
+      expect(proposal.kind).toBe("failed");
+      const message = String(warn.mock.calls[0]?.[0]);
+      expect(message).toContain("[Notes media]");
+      expect(message).toContain('"errorType":"NotSupportedError"');
+      expect(message).toContain('"stage":"parse-gif"');
+      expect(message).not.toContain("private-");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("adds nothing to the model when it is refused", () => {
