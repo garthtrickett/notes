@@ -29,8 +29,7 @@ import {
   type Proposal,
 } from "./model.ts";
 import type { TreeNode } from "./tree.ts";
-import { SLOTS, doneIn, stateOf, type CheckinSlot } from "./checkins.ts";
-import { dayOfPath, dumpPathOf, isDumpPath } from "./dump.ts";
+import { dayOfPath, isDumpPath } from "./dump.ts";
 import { backlinksTo, followLink, resolveLink, searchNotes } from "./links.ts";
 import { mimeOf } from "./attachments.ts";
 import type { Media } from "./media.ts";
@@ -61,7 +60,6 @@ export interface ViewCtx {
   readonly onDumpTemplate: () => void;
   // A tick is an edit to today's dump file, so it needs the same two-proposal
   // route as capture — the file may not exist until the first tick makes it.
-  readonly onCheckin: (slot: CheckinSlot) => void;
   // Setting a reminder rewrites the task's own line, so it takes the same route
   // as ticking one. Null clears it.
   readonly onRemind: (
@@ -478,13 +476,6 @@ const status = (model: Model) => {
 };
 
 
-// One continuous scroll, oldest to newest, that reads like a single document.
-// The storage stays one file per day: a single editor over everything would have
-// to parse file boundaries back out of the text, and that breaks the first time
-// a note contains a line that looks like a date header.
-// The day's check-ins sit above the scroll, outside the editor: they are UI
-// state about today, not text in any file, so they must not enter the composed
-// document the split writes back.
 // A newer build, offered once per version until dismissed. Next to the status
 // line in every mode: an update is about the app, not about wherever you are.
 const updateBanner = (model: Model, propose: Propose) => {
@@ -506,40 +497,12 @@ const updateBanner = (model: Model, propose: Propose) => {
   return nothing;
 };
 
-// Done-ness is read straight out of today's dump body, so this is a view of
-// the file rather than of anything the loop remembers. A day with no file yet
-// has no ticks, which is exactly what an untouched morning should look like.
-const checkins = (model: Model, ctx: ViewCtx, now: number) => {
-  const done = doneIn(model.notes.get(dumpPathOf(now))?.body ?? "");
-  return html`
-  <ul class="checkins">
-    ${SLOTS.map((slot) => {
-      const state = stateOf(slot, now, done);
-      const time = `${String(slot.hour).padStart(2, "0")}:${String(slot.minute).padStart(2, "0")}`;
-      return html`<li class=${state}>
-        <button
-          @click=${() => ctx.onCheckin(slot)}
-          aria-pressed=${state === "done"}
-          title=${`${slot.label}, ${time}`}
-        >
-          <span class="box" aria-hidden="true">${state === "done" ? "✓" : ""}</span>
-          ${slot.label} <span class="when">${time}</span>
-        </button>
-      </li>`;
-    })}
-  </ul>
-`;
-};
-
 const dumpView = (
   model: Model,
-  propose: Propose,
-  now: number,
   onCapture: (text: string) => void,
   ctx: ViewCtx,
 ): TemplateResult => html`
   <div class="dump">
-    ${checkins(model, ctx, now)}
     <div class="dump-tools">
       <button type="button" class="dump-template-button" ?disabled=${!model.hydrated} @click=${ctx.onDumpTemplate}>New from template</button>
     </div>
@@ -1147,7 +1110,7 @@ const contentView = (model: Model, ctx: ViewCtx): TemplateResult => {
     return html`
       <main class="single">
         ${tabs(model, propose)}
-        ${dumpView(model, propose, now(), onCapture, ctx)}
+        ${dumpView(model, onCapture, ctx)}
         ${modal(model, propose, onCapture)}
         ${status(model)}
         ${updateBanner(model, propose)}

@@ -320,25 +320,6 @@ main.single { display: flex; flex-direction: column; height: 100dvh; padding: 12
    the whole middle narrowed when the text did. */
 main.single > .tabs { flex: none; }
 main.single .tabs { width: 100%; max-width: 720px; margin: 0 auto 12px; }
-/* The day's check-ins. Above the scroll, outside the editor: done-ness is UI
-state about today, not text in any file. A due check-in is the only thing here
-allowed to raise its voice. */
-.checkins { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
-.checkins button {
-  display: flex; align-items: center; gap: 10px; width: 100%;
-  background: none; border: 1px solid var(--line); border-radius: 8px;
-  color: var(--text); padding: 10px 12px; font-size: 15px; text-align: left;
-}
-.checkins button:active { transform: scale(0.98); }
-.checkins .box {
-  flex: none; width: 22px; height: 22px; border: 1.5px solid var(--muted);
-  border-radius: 6px; display: grid; place-items: center; font-size: 15px;
-}
-.checkins li.done button { color: var(--muted); }
-.checkins li.done .box { border-color: var(--accent); color: var(--accent); }
-.checkins li.due button { border-color: var(--accent); }
-.checkins li.upcoming button { color: var(--muted); }
-.checkins .when { margin-left: auto; font-size: 13px; color: var(--muted); }
 /* A newer build. One line, two buttons, in every mode — it is about the app,
 not about wherever you are. */
 .update { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
@@ -349,10 +330,8 @@ not about wherever you are. */
   min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel); color: var(--text); font: inherit; cursor: pointer;
 }
-/* Every open box, grouped by file. Rows reuse the check-in shape — a 22px
-   target beside a full-width button — so a thumb trained on one already
-   knows the other. Done rows hide in a native disclosure: no state to keep,
-   and reopening is the same toggle coming back. */
+/* Task rows use a 22px target beside a full-width button. Done rows sit
+   in a native disclosure. */
 .tasks { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 720px; margin: 0 auto; flex: 1; min-height: 0; overflow-y: auto; }
 /* A group is as tall as its rows. `section { min-height: 0 }` above — set so
    the two-pane grid would scroll — also turns off a flex item's automatic

@@ -9,7 +9,7 @@ import { loadConfig, saveConfig } from "./config.ts";
 import { settingsView } from "./view-settings.ts";
 import { canvasShrinker } from "./attachments.ts";
 import { keyAction } from "./keys.ts";
-import { acknowledgeAlarmAnswers, onAlarmAnswered, onNotificationTap, syncCheckinNotifications, takeAlarmAnswers, watchVault } from "./notify.ts";
+import { acknowledgeAlarmAnswers, onAlarmAnswered, onNotificationTap, prepareNativeNotifications, takeAlarmAnswers, watchVault } from "./notify.ts";
 import { receiveAlarmAnswers } from "./alarm-inbox.ts";
 import { checkForUpdate, updateCheckDue } from "./update.ts";
 import { historyMethod, pathFromUrl } from "./url.ts";
@@ -68,6 +68,7 @@ const changeTheme = (next: Theme) => {
 };
 
 if (config === null) {
+  void prepareNativeNotifications(false);
   void nativeWidgetSyncReporter(null)({ state: "unknown", checkedAt: null, pulledAt: null });
   let setupTheme = theme;
   const paintSetup = () => render(html`
@@ -152,9 +153,9 @@ if (config === null) {
   onAlarmAnswered(takeAnswers);
   // Lets the phone keep alarms current with the app closed. No-op on the web.
   void watchVault(config);
-  // No-op on the web. On Android this asks for notification permission once
-  // and keeps the three daily check-ins scheduled.
-  void syncCheckinNotifications();
+  void prepareNativeNotifications(true).then((granted) => {
+    if (granted) loop.propose({ kind: "woke" });
+  });
   // No-op on the web (checkForUpdate gates on native inside). Asked on boot,
   // again on every return to the foreground, and on the poll while open, so a
   // new build is offered without closing the app. Throttled, because GitHub's

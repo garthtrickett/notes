@@ -1,78 +1,19 @@
 import { scheduledTask } from "./tasks.ts";
 import { isTemplatePath } from "./templates.ts";
-// The daily check-in nudges, on a native shell. Everything here is behind
-// Capacitor.isNativePlatform(): on the web — PWA included — this module loads
-// but does nothing. A closed tab cannot wake a phone, and there is no web API
-// that changes that, so attempting it would be worse than silence.
-//
-// On Android the OS delivers these: offline, app closed, phone locked. Tapping
-// one opens the app, and onTap takes it the rest of the way to the dump.
-//
-// Inexact timing is deliberate. Exact alarms need an extra Play-store-flagged
-// permission; a check-in that arrives a few minutes late is still a check-in.
-// Dummy-commit anchor 3: versionCode 10 proved the fetch-based download on
-// hardware; this no-op 11 proves the whole road end to end.
-// Dummy-commit anchor 2: versionCode 8 proved the permission gate on hardware;
-// this no-op 9 proves the whole road from banner to installer.
-// Dummy-commit anchor 4: versionCode 12 proved the streamed download on
-// hardware; this no-op 13 proves the banner goes quiet afterwards.
-// Dummy-commit anchor 5: versionCode 14 moved the download into Java, where a
-// release asset's missing CORS header cannot refuse it; this no-op 15 is the
-// newer release that 14 needs before it will offer to update to anything.
-// Dummy-commit anchor 6: 15 still hung on Downloading, which no timeout in the
-// native path can explain; this no-op 16 is the target an emulator needs to
-// reproduce the hang somewhere logcat can see it.
-// Dummy-commit anchor 7: 17 carries the logcat tracing; this no-op 18 is the
-// release it fetches while the trace is being read.
-// Dummy-commit anchor 8: 19 stops awaiting the plugin proxy, which is the
-// hang itself; this no-op 20 is what it finally downloads.
-// Dummy-commit anchor 9: 21 is the first clean build after the tracing came
-// out; this no-op 22 is what the sideloaded phone proves itself against.
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { SLOTS } from "./checkins.ts";
 import type { TaskRef } from "./tasks.ts";
 import type { NoteRecord } from "./model.ts";
 import { taskWaiting } from "./task-meta.ts";
 import { nativeTaskLinks } from "./task-links.ts";
 
-export const syncCheckinNotifications = async (): Promise<void> => {
-  if (!Capacitor.isNativePlatform()) return;
+export const prepareNativeNotifications = async (hasVault: boolean): Promise<boolean> => {
+  if (!Capacitor.isNativePlatform()) return false;
   const { LocalNotifications } = await import("@capacitor/local-notifications");
-  const permission = await LocalNotifications.requestPermissions();
-  if (permission.display !== "granted") return;
-  // Rescheduled from scratch on every boot. Idempotent, and a changed slot
-  // time can never strand a stale alarm firing at the old one.
-  const pending = await LocalNotifications.getPending();
-  const ours = pending.notifications.filter(
-    (n) => n.id >= 1 && n.id <= SLOTS.length,
-  );
-  if (ours.length > 0) {
-    await LocalNotifications.cancel({
-      notifications: ours.map((n) => ({ id: n.id })),
-    });
-  }
-  await LocalNotifications.schedule({
-    notifications: SLOTS.map((slot, index) => ({
-      id: index + 1,
-      title: "Email + Slack check-in",
-      body: `${slot.label} — inbox zero, then Slack.`,
-      schedule: {
-        on: { hour: slot.hour, minute: slot.minute },
-        allowWhileIdle: true,
-      },
-      autoCancel: true,
-      extra: { checkin: slot.id },
-    })),
-  });
+  // These three IDs belong to the daily check-ins scheduled by older builds.
+  await LocalNotifications.cancel({ notifications: [1, 2, 3].map(id => ({ id })) });
+  return hasVault && (await LocalNotifications.requestPermissions()).display === "granted";
 };
 
-// Task reminders live above the check-ins' id range, so each can be cancelled
-// and rebuilt without touching the other. `getPending` is the only way to find
-// out what we scheduled in a previous run of the app, and it only reports ids.
-// Android hands the set to the OS, which delivers it with the app closed. The
-// web arms timers in the page, which delivers it with a tab open and not
-// otherwise — see syncWebReminders for why that is the ceiling rather than a
-// shortcut. Either way there is something worth computing the set for.
 export const remindersDeliverable = (): boolean =>
   Capacitor.isNativePlatform() || typeof Notification === "function";
 
@@ -87,6 +28,7 @@ export const askToRemind = async (): Promise<boolean> => {
   return (await Notification.requestPermission()) === "granted";
 };
 
+// Keep task IDs above the reserved legacy notification IDs.
 const TASK_ID_FLOOR = 1000;
 const TASK_ID_CEILING = 2_000_000_000;
 
@@ -122,13 +64,12 @@ export const notifiedReminders = (
   now: number,
 ): TaskRef[] => dueReminders(refs, now).filter((r) => !r.alarm);
 
-// Rebuilt from scratch, like the check-ins: cancel every task reminder the OS
+// Cancel every task reminder the OS
 // is holding, then schedule the current set. Idempotent, and a task that was
 // ticked off or retimed on another device cannot strand an alarm.
 // Answers whether it actually rebuilt anything, because the caller caches the
-// set it last delivered. Permission is asked for once, by the check-ins, on
-// boot — so an early call here lands before the answer and must say so rather
-// than let the caller record a set the OS never received.
+// set it last delivered. The permission prompt may still be open on startup,
+// so report whether the OS received the reminder set.
 export const syncTaskReminders = async (
   refs: readonly TaskRef[],
   now: number,
@@ -237,13 +178,12 @@ export interface TapRoutes {
 }
 
 export const routeTap = (extra: unknown, routes: TapRoutes): void => {
-  const bag = (extra ?? {}) as { task?: unknown; checkin?: unknown };
+  const bag = (extra ?? {}) as { task?: unknown };
   if (typeof bag.task === "string" && bag.task !== "") {
     routes.note(bag.task);
     return;
   }
-  // A check-in is about the day, and anything with nothing to say about itself
-  // keeps the old behaviour rather than doing nothing at all.
+  // Older notifications without a task path open the dump.
   routes.dump();
 };
 

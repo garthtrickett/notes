@@ -31,7 +31,6 @@ import { createPreviewCache, localImage, view } from "./view.ts";
 import { createTaskCache, rollRepeats, setReminder, tasksInVault, type TaskRef } from "./tasks.ts";
 import { advanceTaskLinks, guardedTasks } from "./task-links.ts";
 import { askToRemind, reminderSetKey, remindersDeliverable, knownShas, syncAlarms, syncTaskReminders, syncWebReminders } from "./notify.ts";
-import type { CheckinSlot } from "./checkins.ts";
 import { createMedia } from "./media.ts";
 import { isAttachableFile } from "./attachments.ts";
 import type { VaultConfig } from "./view-settings.ts";
@@ -71,9 +70,6 @@ export interface Deps {
   // rather than reached for.
   readonly config?: VaultConfig | null;
   readonly saveConfig?: (config: VaultConfig) => void;
-  // Check-in done-ness is per-device state in localStorage. Injected like the
-  // config rather than reached for; absent (as in most tests) it simply does
-  // not persist.
   // Where the app now is. The loop says it; whether that becomes a new history
   // entry or replaces the current one is not a decision it can make, so it
   // does not try to.
@@ -180,13 +176,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     for (const p of actions.captureProposals(model.notes, text, now)) propose(p);
   };
 
-  // Ticking a check-in is an edit to today's dump file and nothing else, so it
-  // takes capture's route rather than growing a proposal of its own.
-  const checkin = (slot: CheckinSlot) => {
-    for (const p of actions.checkinProposals(model.notes, slot, now)) propose(p);
-  };
-
-  // Setting a reminder is an edit to the line it is on, so it goes the same way
+    // Setting a reminder is an edit to the line it is on, so it goes the same way
   // a tick does. Nothing is stored beside the note.
   const remind = (ref: TaskRef, at: number | null, alarm = ref.alarm) => {
     const body = model.notes.get(ref.path)?.body;
@@ -477,7 +467,6 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
         onRetryPhotoShare: retryPhotoShare,
         onDiscardPhotoShare: discardPhotoShare,
         photoCaptureSupported: photoShares.supported,
-        onCheckin: checkin,
         onRemind: remind,
         previewCache,
         media,
@@ -747,8 +736,8 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     //     and only ever emits edits — deleting the heading empties the file and
     //     the next paint composes it straight back.
     //
-    //     Today is exempt. nap() runs at the end of every propose, and both
-    //     capture and the check-ins create the day file in one proposal before
+    //     Today is exempt. nap() runs at the end of every propose, and
+    //     capture creates the day file in one proposal before
     //     writing to it in the next — so an empty today is a file something is
     //     about to fill, and collecting it races work that has not happened
     //     yet. Step 1 above happens to intervene on that exact path today, by
