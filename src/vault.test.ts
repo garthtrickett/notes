@@ -3,8 +3,7 @@ import { openDb } from "./idb.ts";
 import { boot, type Deps, type Loop } from "./loop.ts";
 import { createModel, dumpDays, openable, present, visible, type Note } from "./model.ts";
 import { dumpEdits, dumpPathOf } from "./dump.ts";
-import { captureProposals, checkinProposals } from "./actions.ts";
-import { doneIn, SLOTS, type CheckinSlot } from "./checkins.ts";
+import { captureProposals } from "./actions.ts";
 import { routeTap } from "./notify.ts";
 import { EditorView } from "@codemirror/view";
 
@@ -279,7 +278,7 @@ describe("the dump view", () => {
     const loop = await boot(deps(), root);
     loop.propose({ kind: "hydrated", notes: [note(dumpPathOf(NOON), { body: "" })] });
     await settle(loop);
-    // Today is the day capture and the check-ins are about to write into, in a
+    // Today is the day capture is about to write into, in a
     // proposal after the one that creates the file. Collecting it is a race
     // against work that has not happened yet, so it is simply not collected.
     expect(loop.model.notes.get(dumpPathOf(NOON))?.deleted).toBe(false);
@@ -966,51 +965,15 @@ describe("creating from the dump", () => {
   });
 });
 
-describe("check-ins across a reload", () => {
-  it("writes today's dump file, so a reboot reads the tick back", async () => {
-    const first = await boot(deps(), root);
-    await settle(first);
-    for (const p of checkinProposals(first.model.notes, SLOTS[0] as CheckinSlot, () => NOON)) {
-      first.propose(p);
-    }
-    await settle(first);
-    const path = dumpPathOf(NOON);
-    expect(first.model.notes.get(path)?.body).toContain("- [x] Morning check-in");
-
-    // Survives because it is a note, through the same IndexedDB every other
-    // note uses. The old localStorage route was never wired into main.ts at
-    // all, so a tick did not even outlive a reload.
-    const second = await boot(deps(), root);
-    await settle(second);
-    expect(doneIn(second.model.notes.get(path)?.body ?? "")).toEqual(
-      new Set(["morning"]),
-    );
-  });
-
-  it("does not touch the vault until the first tick", async () => {
-    const loop = await boot(deps(), root);
-    await settle(loop);
-    // Seeding three lines on sight of the dump would have both devices
-    // creating the same file on the same morning.
-    expect(loop.model.notes.get(dumpPathOf(NOON))).toBeUndefined();
-  });
-});
-
-describe("check-ins on screen", () => {
-  it("renders three slots in the dump view and ticks one off", async () => {
-    const loop = await boot(deps(), root);
-    await settle(loop);
-    loop.propose({ kind: "modeChanged", mode: "dump" });
-    await settle(loop);
-    const items = [...root.querySelectorAll(".checkins li")];
-    expect(items.length).toBe(3);
-    expect(items[0]?.textContent).toContain("Morning check-in");
-    expect(items[0]?.textContent).toContain("09:00");
-
-    (items[0]?.querySelector("button") as HTMLButtonElement).click();
-    await settle(loop);
-    expect(root.querySelector(".checkins li.done")).not.toBeNull();
-  });
+it("keeps historical check-ins as Markdown without showing fixed check-in cards", async () => {
+  const loop = await boot(deps(), root);
+  const path = dumpPathOf(NOON);
+  const body = "- [x] Morning check-in\n";
+  loop.propose({ kind: "hydrated", notes: [note(path, { body })] });
+  loop.propose({ kind: "modeChanged", mode: "dump" });
+  await settle(loop);
+  expect(root.querySelector(".checkins")).toBeNull();
+  expect(loop.model.notes.get(path)?.body).toBe(body);
 });
 
 describe("tasks on screen", () => {

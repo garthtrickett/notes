@@ -138,11 +138,7 @@ export interface Model {
   paletteIndex: number;
   // Open folders. Session-lived UI state, deliberately not persisted.
   expanded: Set<string>;
-  // Check-ins ticked off today. Device-local rather than vault state — whether
-  // this phone reminded you is not something another device needs to know — so
-  // it lives in localStorage, loaded at boot and written on every toggle.
-  // Self-update state. Device-local like the check-ins: the installed build
-  // and its download belong to this phone, not the vault.
+  // The installed build and its download belong to this phone.
   update: UpdateInfo;
   // Which folder the number badges currently count inside, or null for the top
   // level. A digit on a folder scopes to it, so the next digit reaches its

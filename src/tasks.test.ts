@@ -6,7 +6,6 @@ import { describe, expect, it, test } from "bun:test";
 import { spansFor } from "./decorate.ts";
 import { createTaskCache, flipTask, rollRepeats, tasksIn, tasksInVault, setReminder, type TaskRef } from "./tasks.ts";
 import { alarmsLive, alarmsWanted, alarmWarning, knownShas, armableReminders, reminderSetKey, dueReminders, notifiedReminders, reminderId, syncAlarms, syncTaskReminders, syncWebReminders } from "./notify.ts";
-import { SLOTS } from "./checkins.ts";
 import type { Note } from "./model.ts";
 
 const note = (body: string, extra: Partial<Note> = {}): Note => ({
@@ -235,14 +234,9 @@ describe("reminder ids", () => {
     expect(reminderId({ path: "a.md", title: "call the bank" })).toBe(a);
   });
 
-  it("clears the check-ins' range even when the hash lands inside it", () => {
-    // Check-ins own ids 1..3, and cancelling one of those would silently stop
-    // a daily nudge. Only about one task in two million hashes below the
-    // floor, so sampling proves nothing — this is a witness found by brute
-    // force whose raw hash is 181, which is exactly the case the floor exists
-    // for.
+  it("keeps task reminders outside the reserved legacy ID range", () => {
+    // This task has a raw hash of 181 and exercises the ID floor.
     const id = reminderId({ path: "a.md", title: "t1404735" });
-    expect(id).toBeGreaterThan(SLOTS.length);
     expect(id).toBeGreaterThanOrEqual(1000);
   });
 
