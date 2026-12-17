@@ -74,8 +74,8 @@ try {
       acknowledge: id => call<void>("photoAck", { id }),
       listen: async () => () => {},
     },
-    backgroundReminders: (refs, shas) => call<void>("alarms", {
-      alarms: alarmsWanted(refs, Date.now()), live: alarmsLive(refs), links: nativeTaskLinks(refs), shas,
+    backgroundReminders: (refs, shas, widget) => call<void>("alarms", {
+      alarms: alarmsWanted(refs, Date.now()), live: alarmsLive(refs), links: nativeTaskLinks(refs), shas, widget,
     }),
   }, document.getElementById("app")!);
   // Persist every imported answer before acknowledging the native queue.

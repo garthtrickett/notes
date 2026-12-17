@@ -155,6 +155,7 @@ final class VaultSyncSession {
             case "answers": return Alarms.take(context);
             case "answersAck": Alarms.acknowledge(context, p.getJSONArray("receipts")); break;
             case "alarms":
+                WidgetAlarms.publish(context, p.optJSONObject("widget"));
                 Alarms.sync(context, p.getJSONArray("alarms"), p.getJSONArray("live"), System.currentTimeMillis());
                 Alarms.links(context, p.getJSONArray("links"));
                 VaultWatch.seed(context, p.getJSONObject("shas")); break;

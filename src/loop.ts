@@ -47,9 +47,10 @@ import { nativeLookupInbox, type LookupInbox } from "./lookup.ts";
 import { lookupImported } from "./idb.ts";
 import { nativeAlarmNotes, type AlarmNoteInbox } from "./alarm-note.ts";
 import { nativeWidgetSyncReporter, widgetSyncSnapshot, type WidgetSyncReporter } from "./widget-sync.ts";
+import { widgetAlerts, type WidgetAlertSnapshot } from "./widget-alerts.ts";
 
 export interface Deps {
-  readonly backgroundReminders?: (refs: readonly TaskRef[], shas: Record<string, string>) => Promise<void>;
+  readonly backgroundReminders?: (refs: readonly TaskRef[], shas: Record<string, string>, widget: WidgetAlertSnapshot) => Promise<void>;
   readonly initialView?: ViewLocation;
   readonly onViewChanged?: (location: ViewLocation) => void;
   readonly theme?: Theme;
@@ -629,19 +630,14 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
   let lastReminderKey: string | null = null;
   let lastAlarmKey: string | null = null;
   const napReminders = () => {
-    if (deps.backgroundReminders) {
-      if (!model.hydrated) return;
-      const refs = guardedTasks(tasksInVault(model.notes, tasks).flatMap(group => group.refs));
-      const key = reminderSetKey(refs);
-      if (key !== lastAlarmKey) {
-        lastAlarmKey = key;
-        track(deps.backgroundReminders(refs, knownShas(model.notes.values())));
-      }
-      return;
-    }
-    if (!model.hydrated || !remindersDeliverable()) return;
+    if (!model.hydrated || (!deps.backgroundReminders && !remindersDeliverable())) return;
     const refs = guardedTasks(tasksInVault(model.notes, tasks).flatMap(group => group.refs));
     const key = reminderSetKey(refs);
+    const { config } = deps;
+    const vault = config ? `${config.owner}/${config.repo}@${config.branch}` : "";
+    const at = now();
+    const widget = widgetAlerts(model.notes, refs, vault, at);
+    const alarmKey = key + "|" + JSON.stringify(widget);
     // Alarms are separate from notifications. The phone takes the whole set
     // and diffs it itself, so this runs every time the set changes — that is
     // what moves an alarm when its task is retimed, and cancels it when the
@@ -654,14 +650,15 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     // was still being asked. A setting the warning names is picked up without
     // a re-send — the phone reschedules what it holds when exact alarms are
     // allowed — so there is nothing a retry would add.
-    if (key !== lastAlarmKey) {
-      lastAlarmKey = key;
-      track(
-        syncAlarms(refs, now(), knownShas(model.notes.values())).then((result) => {
-          if (result.error !== null) propose({ kind: "alarmFailed", reason: result.error });
-        }),
-      );
+    if (alarmKey !== lastAlarmKey) {
+      lastAlarmKey = alarmKey;
+      const shas = knownShas(model.notes.values());
+      if (deps.backgroundReminders) track(deps.backgroundReminders(refs, shas, widget));
+      else track(syncAlarms(refs, at, shas, widget).then((result) => {
+        if (result.error !== null) propose({ kind: "alarmFailed", reason: result.error });
+      }));
     }
+    if (deps.backgroundReminders) return;
     if (key === lastReminderKey) return;
     // Recorded only once the OS has it. Permission is requested on boot and
     // the answer arrives later, so the first attempts here are refused —

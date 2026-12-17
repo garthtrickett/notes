@@ -87,6 +87,9 @@ public class UrgeWidget extends AppWidgetProvider {
         for (int id : ids) {
             try {
                 manager.updateAppWidget(id, views(context, id));
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    manager.notifyAppWidgetViewDataChanged(id, R.id.urge_alerts);
+                }
             } catch (RuntimeException refused) {
                 // A broken or removed instance must not block the other copies.
                 Log.w("UrgeWidget", "Could not update a home-screen widget", refused);
@@ -129,7 +132,8 @@ public class UrgeWidget extends AppWidgetProvider {
             views.setTextViewText(R.id.urge_sync, "Sync incomplete · tap Sync all");
             views.setTextColor(R.id.urge_sync, 0xFF9A2929);
         }
-        views.setContentDescription(R.id.urge_header, context.getString(R.string.urge_widget_name) + ". " + context.getString(R.string.urge_widget_inbox) + ". " + sync.text + ". Open Notes to check sync.");
+        views.setContentDescription(R.id.urge_header, context.getString(R.string.urge_widget_name)
+            + ". " + sync.text + ". Open Notes to check sync.");
         Intent openNotes = new Intent(context, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         views.setOnClickPendingIntent(R.id.urge_header, PendingIntent.getActivity(context, id, openNotes,
@@ -161,6 +165,7 @@ public class UrgeWidget extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.urge_jot, PendingIntent.getActivity(context, id, jot,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         views.setOnClickPendingIntent(R.id.urge_undo, click(context, id, UNDO));
+        WidgetAlarmList.bind(context, views);
         return views;
     }
 

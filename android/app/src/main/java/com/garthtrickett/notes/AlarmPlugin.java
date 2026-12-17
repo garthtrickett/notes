@@ -42,6 +42,7 @@ public class AlarmPlugin extends Plugin {
         }
         int scheduled;
         try {
+            WidgetAlarms.publish(getContext(), call.getObject("widget"));
             // Absent from an app older than this plugin, which sent no repeats.
             JSArray live = call.getArray("live", new JSArray());
             scheduled = Alarms.sync(getContext(), alarms, live, System.currentTimeMillis());

@@ -4,6 +4,20 @@ The Back to my day widget provides Eating, Lookup later, Note down, Resisted
 and Undo without needing the Notes WebView to be running. Its existing local
 count, eating state and capture destinations remain unchanged.
 
+## Today's alerts
+
+The widget lists alerts for the current phone date in time order. Notes task
+alarms show their checkbox status after sync. A Done press on the alarm screen
+also updates the widget while Notes is closed. A future repeat starts open on
+its scheduled day.
+
+The private vault's `reminders/paseo-alert-schedule.md` provides the dates and
+titles for upcoming Paseo alerts. Its JSON block has version 1, an IANA
+timezone and alert entries with a title, ISO weekdays, hour and minute.
+Update this schedule when its server timers change. The widget pairs received
+Paseo alerts with their scheduled slots and saves their Done status on the
+phone. One-off Paseo alerts appear after they arrive.
+
 ## Note sync status
 
 ### Automatic full sync

@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="urge_widget_name">Back to my day</string>
-    <string name="urge_widget_description">Pause instead of checking Gmail or Beeper. Note something down, save a question to look up later, or start a meal without technology.</string>
+    <string name="urge_widget_description">See today’s alerts and sync Notes. Save a thought, look something up later, or start a meal without technology.</string>
     <string name="urge_widget_jot">Note down</string>
     <string name="urge_widget_lookup">Look up later</string>
-    <string name="urge_widget_inbox">Gmail &amp; Beeper · 4:30 pm Bali</string>
+    <string name="urge_alerts_today">Today’s alerts</string>
+    <string name="urge_alerts_empty">No alerts today</string>
+    <string name="urge_alert_done">Done</string>
+    <string name="urge_alert_open">Open</string>
+    <string name="urge_alert_description">%1$s, %2$s, %3$s</string>
     <string name="urge_widget_eating_off">Eating: off · start\nPut the phone down.</string>
     <string name="urge_widget_eating_on">Eating: on · finish\nNo tech while eating.</string>
     <string name="urge_widget_eating_start">Start eating mode. No technology while eating.</string>
