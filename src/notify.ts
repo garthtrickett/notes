@@ -2,6 +2,7 @@ import { scheduledTask } from "./tasks.ts";
 import { isTemplatePath } from "./templates.ts";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { TaskRef } from "./tasks.ts";
+import type { WidgetAlertSnapshot } from "./widget-alerts.ts";
 import type { NoteRecord } from "./model.ts";
 import { taskWaiting } from "./task-meta.ts";
 import { nativeTaskLinks } from "./task-links.ts";
@@ -298,6 +299,7 @@ interface AlarmNative {
     live: AlarmLive[];
     shas: Record<string, string>;
     links: ReturnType<typeof nativeTaskLinks>;
+    widget?: WidgetAlertSnapshot;
   }): Promise<AlarmStatus & { scheduled: number }>;
   watch(options: { owner: string; repo: string; branch: string; token: string }): Promise<void>;
   take(): Promise<{ answers: unknown }>;
@@ -334,10 +336,14 @@ export const syncAlarms = async (
   refs: readonly TaskRef[],
   now: number,
   shas: Record<string, string> = {},
+  widget?: WidgetAlertSnapshot,
 ): Promise<AlarmSyncResult> => {
   if (!Capacitor.isNativePlatform()) return { scheduled: 0, error: null };
   try {
-    const status = await alarmPlugin.sync({ alarms: alarmsWanted(refs, now), live: alarmsLive(refs), shas, links: nativeTaskLinks(refs) });
+    const status = await alarmPlugin.sync({
+      alarms: alarmsWanted(refs, now), live: alarmsLive(refs), shas, links: nativeTaskLinks(refs),
+      ...(widget === undefined ? {} : { widget }),
+    });
     return { scheduled: status.scheduled, error: alarmWarning(status) };
   } catch (cause) {
     return {

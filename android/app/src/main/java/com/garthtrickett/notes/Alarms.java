@@ -230,6 +230,10 @@ final class Alarms {
         synchronized (LOCK) { return readArray(context, ANSWERS).length() > 0; }
     }
 
+    static JSONArray widgetAnswers(Context context) {
+        synchronized (LOCK) { return readArray(context, ANSWERS); }
+    }
+
     static JSONArray take(Context context) {
         synchronized (LOCK) {
             JSONArray stored = readArray(context, ANSWERS), answers = new JSONArray();
@@ -349,7 +353,9 @@ final class Alarms {
             remove(context, ALARMS, e.id);
             remove(context, SNOOZES, e.id);
         }
+        if (e.instant()) WidgetAlarms.instant(context, e, false, System.currentTimeMillis());
         ring(context, e);
+        if (e.instant()) UrgeWidget.refresh(context);
     }
 
     private static Uri sound() {
@@ -457,7 +463,9 @@ final class Alarms {
                     add(context, ALARMS, snoozed);
                     schedule(context, snoozed);
                 }
+                if ("done".equals(kind)) WidgetAlarms.instant(context, e, true, now);
                 AlarmActivity.close(e.id);
+                UrgeWidget.refresh(context);
                 return;
             }
             try {

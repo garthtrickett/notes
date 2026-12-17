@@ -25,6 +25,10 @@ final class WidgetSyncStatus {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    static boolean matchesVault(Context context, String vault) {
+        return !vault.isEmpty() && vault.equals(prefs(context).getString("vault", ""));
+    }
+
     // A launch without a completed check preserves the old observation only
     // for the same vault. No credentials or note contents cross this bridge.
     static synchronized void update(Context context, String vault, String state, Long checkedAt, Long pulledAt, long now) {
