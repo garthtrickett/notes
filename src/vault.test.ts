@@ -222,7 +222,6 @@ describe("the dump view", () => {
 
   it("heads each day with its date, which is what makes the split reversible", async () => {
     const loop = await boot(deps(), root);
-    // With something in it: a day that says nothing is not shown at all.
     loop.propose({
       kind: "hydrated",
       notes: [note("dump/2026-09-06.md", { body: "09:05 up\n" })],
@@ -235,53 +234,68 @@ describe("the dump view", () => {
     expect(root.querySelector("#editor-host")?.textContent).toContain("2026-09-06");
   });
 
-  it("does not head a day that says nothing", async () => {
+  it("opens today's empty note and lets you write directly into it", async () => {
     const loop = await boot(deps(), root);
-    // Today, deliberately: it is the one empty day the collector keeps, so
-    // this asks the filter rather than watching the collector do its work.
-    // An older empty day would be gone before the paint and the test would
-    // pass with the filter deleted.
+    loop.propose({ kind: "modeChanged", mode: "dump" });
+    await settle(loop);
+
+    const editor = EditorView.findFromDOM(root.querySelector<HTMLElement>(".cm-editor")!)!;
+    const today = dumpPathOf(NOON);
+    expect(editor.state.doc.toString()).toBe("# 2026-09-06\n");
+    expect(loop.model.notes.has(today)).toBe(false);
+
+    loop.enterEditor();
+    editor.dispatch(editor.state.replaceSelection("written directly"));
+    await settle(loop);
+    expect(loop.model.notes.get(today)?.body).toBe("written directly\n");
+  });
+
+  it("fills skipped dates and writes into the correct day without touching its neighbours", async () => {
+    const loop = await boot(deps(), root);
+    const olderBody = "an older thought\n# 2026-09-05\nquoted from a journal\n";
     loop.propose({
       kind: "hydrated",
       notes: [
-        note("dump/2026-09-05.md", { body: "09:05 yesterday\n" }),
-        note(dumpPathOf(NOON), { body: "" }),
+        note("dump/2026-09-03.md", { body: olderBody }),
+        note("dump/2026-09-04.md", { body: "" }),
       ],
     });
     loop.propose({ kind: "modeChanged", mode: "dump" });
     await settle(loop);
-
-    // An empty day file used to show as a bare heading that deleting could not
-    // remove: the delete emptied the file and the next paint composed the
-    // heading straight back from the note still sitting there.
-    const doc = root.querySelector("#editor-host")?.textContent ?? "";
-    expect(doc).toContain("2026-09-05");
-    expect(doc).not.toContain("2026-09-06");
+    const editor = EditorView.findFromDOM(root.querySelector<HTMLElement>(".cm-editor")!)!;
+    expect(editor.state.doc.toString().match(/^# .+$/gm)).toEqual([
+      "# 2026-09-06", "# 2026-09-05", "# 2026-09-04", "# 2026-09-03", "# 2026-09-05",
+    ]);
+    const path = "dump/2026-09-05.md";
+    expect(loop.model.notes.has(path)).toBe(false);
+    const from = editor.state.doc.toString().indexOf("# 2026-09-05\n") + "# 2026-09-05\n".length;
+    editor.dispatch({ changes: { from, insert: "backfilled thought" } });
+    await settle(loop);
+    expect(loop.model.notes.get(path)?.body).toBe("backfilled thought\n");
+    expect(loop.model.notes.get("dump/2026-09-04.md")).toEqual(note("dump/2026-09-04.md"));
+    expect(loop.model.notes.get("dump/2026-09-03.md")?.body).toBe(olderBody);
   });
 
-  it("collects an empty day file rather than leaving it in the vault", async () => {
+  it("shows the new day at 04:00 without losing the previous day's edit", async () => {
+    clock = new Date("2026-09-07T03:59:00").getTime();
     const loop = await boot(deps(), root);
-    loop.propose({
-      kind: "hydrated",
-      notes: [
-        note("dump/2026-09-06.md", { body: "09:05 up\n" }),
-        note("dump/2026-08-14.md", { body: "" }),
-      ],
-    });
+    loop.propose({ kind: "modeChanged", mode: "dump" });
     await settle(loop);
-    // Hiding it would only move the residue out of sight; a day file with no
-    // text is never state, so it should not survive.
-    expect(loop.model.notes.get("dump/2026-08-14.md")?.deleted).toBe(true);
-  });
+    const editor = EditorView.findFromDOM(root.querySelector<HTMLElement>(".cm-editor")!)!;
+    expect(editor.state.doc.toString()).toBe("# 2026-09-06\n");
+    editor.dispatch({ changes: { from: editor.state.doc.length, insert: "late thought" } });
+    await settle(loop);
 
-  it("does not collect today, even when it is empty", async () => {
-    const loop = await boot(deps(), root);
-    loop.propose({ kind: "hydrated", notes: [note(dumpPathOf(NOON), { body: "" })] });
+    clock = new Date("2026-09-07T04:00:00").getTime();
+    loop.propose({ kind: "woke" });
     await settle(loop);
-    // Today is the day capture is about to write into, in a
-    // proposal after the one that creates the file. Collecting it is a race
-    // against work that has not happened yet, so it is simply not collected.
-    expect(loop.model.notes.get(dumpPathOf(NOON))?.deleted).toBe(false);
+    expect(editor.state.doc.toString()).toBe("# 2026-09-07\n\n# 2026-09-06\nlate thought");
+    expect(loop.model.notes.get("dump/2026-09-06.md")?.body).toBe("late thought\n");
+    expect(loop.model.notes.has("dump/2026-09-07.md")).toBe(false);
+    loop.propose({ kind: "undoEdit" });
+    await settle(loop);
+    expect(editor.state.doc.toString()).toStartWith("# 2026-09-07\n\n# 2026-09-06\n");
+    expect(loop.model.notes.get("dump/2026-09-06.md")?.body).toBe("");
   });
 
   it("still lets capture build today from nothing", async () => {
@@ -561,8 +575,7 @@ describe("a conflict copy of a dump day", () => {
         note("dump/2026-10-06 (conflict 2026-10-06).md", { body: "06:19 69.2kg\n- [ ] CGM @2026-10-06 12:00!\n" }),
       ],
     });
-    // Not a dump day, so the dump view cannot compose it, split it into the
-    // day above, or collect it as empty.
+    // A conflict copy must stay independent of the dump editor.
     expect(dumpDays(m).map((n) => n.path)).toEqual(["dump/2026-10-06.md"]);
     // Shown with the notes instead, where a conflict copy belongs.
     expect(openable(m).some((n) => n.path === "dump/2026-10-06 (conflict 2026-10-06).md")).toBe(true);

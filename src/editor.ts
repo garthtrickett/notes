@@ -20,6 +20,8 @@ import {
   EditorSelection,
   EditorState,
   StateEffect,
+  Transaction,
+  type ChangeDesc,
   type Range,
 } from "@codemirror/state";
 import { markdown } from "@codemirror/lang-markdown";
@@ -40,7 +42,7 @@ export interface EditorHooks {
   // Live, because an attachment can arrive while the note is open.
   readonly resolveImage: ResolveImage;
   readonly resolveWikilink: ResolveWikilink;
-  readonly onEdit: (body: string) => void;
+  readonly onEdit: (body: string, changes: ChangeDesc) => void;
   readonly onPaste: (event: ClipboardEvent, caret: number) => void;
   // A file dragged in from outside. Same destination as a paste; only the
   // gesture differs.
@@ -55,7 +57,7 @@ export interface EditorHandle {
   // A different note gets a fresh state, so undo stops at the note boundary
   // instead of walking backwards into the one before it.
   readonly reset: (body: string) => void;
-  readonly setDoc: (body: string) => void;
+  readonly setDoc: (body: string, addToHistory?: boolean) => void;
   readonly redecorate: () => void;
   readonly focus: () => void;
   // Focus with the caret placed, which is a dispatch and therefore something
@@ -388,7 +390,7 @@ export const createEditor = (hooks: EditorHooks): EditorHandle => {
       // A change this file dispatched is the model catching the editor up, not
       // the other way round. Reporting it back would mark a pulled note dirty.
       if (update.transactions.some((tr) => tr.annotation(fromModel) === true)) return;
-      hooks.onEdit(update.state.doc.toString());
+      hooks.onEdit(update.state.doc.toString(), update.changes);
     }),
     EditorView.domEventHandlers({
       paste: (event, view) => {
@@ -441,10 +443,13 @@ export const createEditor = (hooks: EditorHooks): EditorHandle => {
     reset: (body) => {
       view.setState(EditorState.create({ doc: body, extensions }));
     },
-    setDoc: (body) => {
+    setDoc: (body, addToHistory = true) => {
       const previous = view.state.doc.toString();
       if (previous === body) return;
-      const changes = view.state.changes(minimalChange(previous, body));
+      const change = !addToHistory && body.endsWith(previous)
+        ? { from: 0, insert: body.slice(0, body.length - previous.length) }
+        : minimalChange(previous, body);
+      const changes = view.state.changes(change);
       const { anchor, head } = view.state.selection.main;
       // Map forward, deliberately. CodeMirror's default leaves a caret sitting
       // exactly at an insertion *before* the inserted text, so typing after
@@ -453,7 +458,7 @@ export const createEditor = (hooks: EditorHooks): EditorHandle => {
       view.dispatch({
         changes,
         selection: EditorSelection.range(changes.mapPos(anchor, 1), changes.mapPos(head, 1)),
-        annotations: fromModel.of(true),
+        annotations: [fromModel.of(true), Transaction.addToHistory.of(addToHistory)],
       });
     },
     redecorate: () => {

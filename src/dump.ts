@@ -22,8 +22,7 @@ export const dumpPathOf = (now: number): string =>
 // Exactly `dump/YYYY-MM-DD.md`. Anything else under dump/ — a conflict copy
 // above all — is an ordinary note. Counting a conflict copy as a day composed
 // it into the dump under a heading splitDump does not treat as structure, so
-// the next keystroke folded the whole copy into the day above it, left the
-// copy empty, and the empty-day collector deleted it.
+// the next keystroke folded the whole copy into the day above it.
 const DAY_FILE = new RegExp(`^${DUMP_DIR}/\\d{4}-\\d{2}-\\d{2}\\.md$`);
 
 export const isDumpPath = (path: string): boolean => DAY_FILE.test(path);
@@ -68,6 +67,26 @@ export interface DumpDay {
   readonly body: string;
 }
 
+// Fill calendar gaps back to the first saved day. Empty slots are editable
+// views of their paths; opening the dump does not need to write to the vault.
+export const dumpCalendar = (saved: readonly DumpDay[], now: number): DumpDay[] => {
+  const today = dumpDayOf(now);
+  const days = new Map(saved.map(day => [day.path, day]));
+  const first = saved.reduce((earliest, day) => {
+    const date = dayOfPath(day.path);
+    return date < earliest ? date : earliest;
+  }, today);
+  // Count calendar dates in UTC so a local DST transition cannot skip a slot.
+  const date = new Date(`${today}T00:00:00Z`);
+  for (let day = today; day >= first; day = date.toISOString().slice(0, 10)) {
+    const path = `${DUMP_DIR}/${day}.md`;
+    if (!days.has(path)) days.set(path, { path, body: "" });
+    if (day === first) break;
+    date.setUTCDate(date.getUTCDate() - 1);
+  }
+  return [...days.values()].sort((a, b) => b.path.localeCompare(a.path));
+};
+
 const HEADING = /^# (\d{4}-\d{2}-\d{2})\s*$/;
 
 const trimBody = (body: string): string => body.replace(/^\s*\n|\s+$/g, "");
@@ -98,7 +117,11 @@ interface DumpLine {
   readonly text: string | null;
 }
 
-const dumpLines = (doc: string, days: readonly DumpDay[]): DumpLine[] => {
+// The editor can supply the positions of its actual date headings. A note
+// may contain the same Markdown as one of those headings in its own body.
+type DumpHeadings = ReadonlyMap<number, string>;
+
+const dumpLines = (doc: string, days: readonly DumpDay[], headings?: DumpHeadings): DumpLine[] => {
   const first = days[0];
   if (first === undefined) return [];
   const known = new Set(days.map((day) => dayOfPath(day.path)));
@@ -107,7 +130,7 @@ const dumpLines = (doc: string, days: readonly DumpDay[]): DumpLine[] => {
   let start = 0;
   for (const line of doc.split("\n")) {
     const day = HEADING.exec(line)?.[1];
-    const heading = day !== undefined && known.has(day);
+    const heading = day !== undefined && (headings ? headings.get(start) === day : known.has(day));
     if (heading) current = day;
     lines.push({ day: current, start, text: heading ? null : line });
     start += line.length + 1;
@@ -115,9 +138,9 @@ const dumpLines = (doc: string, days: readonly DumpDay[]): DumpLine[] => {
   return lines;
 };
 
-// The inverse. Only a heading naming a day that exists is structure; anything
-// else — including a date this vault has no file for — is content of the day
-// above it, and text above every heading belongs to the first day.
+// The inverse. Only a heading naming a day in the composed calendar is
+// structure. Other headings are content of the day above them, and text above
+// every heading belongs to the first day.
 //
 // That rule is chosen to be total: every character of the document lands in
 // some file. A section that belonged to nothing would be erased by the next
@@ -125,6 +148,7 @@ const dumpLines = (doc: string, days: readonly DumpDay[]): DumpLine[] => {
 export const splitDump = (
   doc: string,
   days: readonly DumpDay[],
+  headings?: DumpHeadings,
 ): Map<string, string> => {
   const collected = new Map<string, string[]>();
 
@@ -134,7 +158,7 @@ export const splitDump = (
     collected.set(day, lines);
   };
 
-  for (const line of dumpLines(doc, days)) put(line.day, line.text);
+  for (const line of dumpLines(doc, days, headings)) put(line.day, line.text);
 
   const bodies = new Map<string, string>();
   for (const [day, lines] of collected) bodies.set(day, trimBody(lines.join("\n")));
@@ -149,8 +173,9 @@ export const splitDump = (
 export const dumpEdits = (
   doc: string,
   days: readonly DumpDay[],
+  headings?: DumpHeadings,
 ): DumpDay[] => {
-  const bodies = splitDump(doc, days);
+  const bodies = splitDump(doc, days, headings);
   const changed: DumpDay[] = [];
   for (const day of days) {
     const next = asStored(bodies.get(dayOfPath(day.path)) ?? "");
@@ -210,8 +235,9 @@ export const dumpSpotAt = (
   days: readonly DumpDay[],
   pos: number,
   doc: string = composeDump(days),
+  headings?: DumpHeadings,
 ): DumpSpot | null => {
-  const lines = dumpLines(doc, days);
+  const lines = dumpLines(doc, days, headings);
   let found: DumpLine | undefined;
   for (const line of lines) {
     if (line.start > pos) break;

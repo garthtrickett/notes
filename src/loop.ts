@@ -24,7 +24,7 @@ import {
   type Proposal,
 } from "./model.ts";
 import { canInstall, downloadUpdate, installUpdate, openInstallSettings } from "./update.ts";
-import { composeDump, dayOfPath, dumpEdits, dumpPathOf, dumpSections, dumpSpotAt, isDumpPath } from "./dump.ts";
+import { composeDump, dayOfPath, dumpCalendar, dumpEdits, dumpPathOf, dumpSections, dumpSpotAt, type DumpDay } from "./dump.ts";
 import * as actions from "./actions.ts";
 import type { Github } from "./github.ts";
 import { createPreviewCache, localImage, view } from "./view.ts";
@@ -124,6 +124,10 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
   // A change of note, or of preview, replaces the editor's contents wholesale.
   // Anything else is a change dispatched into the state that is already there.
   let lastEditorKey: string | null = null;
+  // Use the calendar actually displayed for cursor mapping. The clock or a
+  // pull can change the next calendar before the editor has been repainted.
+  let displayedDumpDays: readonly DumpDay[] = [];
+  let dumpHeadings = new Map<number, string>();
   const reportWidgetSync = deps.widgetSync ?? nativeWidgetSyncReporter(deps.config ?? null);
   let checkedAt: number | null = null;
   let pulledAt: number | null = null;
@@ -195,10 +199,11 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
 
   const attachMedia = (file: File, path: string, caret: number | null): Promise<number> => {
     const note = model.notes.get(path);
-    if (!note || note.deleted) return Promise.resolve(0);
+    const into = note && !note.deleted ? note : displayedDumpDays.find(day => day.path === path);
+    if (!into) return Promise.resolve(0);
     propose({ kind: "photoWorkStarted" });
     const work = actions
-        .attach(file, note, caret ?? note.body.length, now, shrink)
+        .attach(file, into, caret ?? into.body.length, now, shrink)
         .then(async (p) => {
           // Store the bytes first. The proposal that follows describes a record
           // whose bytes are already somewhere the renderer can find them.
@@ -211,6 +216,10 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
           return p;
         })
         .then(p => {
+          if (p.kind === "attached" && into !== note && !disposed) {
+            const updated = model.notes.get(path);
+            if (!updated || updated.deleted) propose({ kind: "created", path });
+          }
           propose(p.kind === "failed" ? { kind: "photoFailed", error: p.error } : p);
           return p.kind === "attached" ? p.ref.length : 0;
         })
@@ -369,14 +378,15 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     attachMedia(file, path, caret);
   };
 
-  // Which file a picture dropped at this position belongs in, and where in it.
-  //
-  // In the dump that is not the open note: openPath still names whichever note
-  // the tree had open behind it, and attaching there would file the picture
-  // somewhere you are not looking. It is the day under the caret, which needs
-  // the document offset turned back into one in that day's file.
+  const currentDumpBodies = (): DumpDay[] => displayedDumpDays.map(day => {
+    const note = model.notes.get(day.path);
+    return note && !note.deleted ? note : { path: day.path, body: "" };
+  });
+
+  // In the dump, a picture goes in the day under the caret. Translate the
+  // composed document position to the offset in that day's saved body.
   const attachSpot = (caret: number | null): { path: string; offset: number } | null => {
-    if (model.mode === "dump") return dumpSpotAt(dumpDays(model), caret ?? 0, cm.doc());
+    if (model.mode === "dump") return dumpSpotAt(currentDumpBodies(), caret ?? 0, cm.doc(), dumpHeadings);
     if (model.openPath === null) return null;
     const note = model.notes.get(model.openPath);
     return { path: model.openPath, offset: caret ?? note?.body.length ?? 0 };
@@ -389,13 +399,20 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     // Asked at paint time, so a link starts working the moment the note it
     // points at exists.
     resolveWikilink: (target) => resolveLink(target, model.notes).kind,
-    onEdit: (body) => {
+    onEdit: (body, changes) => {
       // The dump is many files behind one document, so an edit is however many
       // of them the text now disagrees with — usually one, and none at all
       // while you are typing inside a day that has not changed shape.
       if (model.mode === "dump") {
-        for (const day of dumpEdits(body, dumpDays(model))) {
-          propose({ kind: "edited", path: day.path, body: day.body });
+        dumpHeadings = new Map([...dumpHeadings].map(([at, day]) => [changes.mapPos(at, 1), day]));
+        for (const day of dumpEdits(body, currentDumpBodies(), dumpHeadings)) {
+          const note = model.notes.get(day.path);
+          if (note && !note.deleted) {
+            propose({ kind: "edited", ...day });
+          } else {
+            touched.set(day.path, now());
+            propose({ kind: "created", ...day });
+          }
         }
         return;
       }
@@ -520,7 +537,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     }
 
     const editorKey = `${model.mode}|${model.preview}|${model.openPath ?? ""}`;
-    const days = model.mode === "dump" ? dumpDays(model) : null;
+    const days = model.mode === "dump" && model.hydrated ? dumpCalendar(dumpDays(model), now()) : null;
     const body =
       days !== null
         ? composeDump(days)
@@ -529,6 +546,9 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
           : "";
 
     const host = root.querySelector<HTMLElement>("#editor-host");
+    const markDumpHeadings = () => {
+      dumpHeadings = new Map(dumpSections(days ?? []).map(day => [day.start, dayOfPath(day.path)]));
+    };
     if (host) {
       // lit rebuilds the host when the surrounding template changes shape, so
       // re-attach rather than assume. Moving the same node is a no-op.
@@ -541,13 +561,33 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
       if (editorKey !== lastEditorKey) {
         lastEditorKey = editorKey;
         cm.reset(body);
+        markDumpHeadings();
       } else if (days !== null) {
         // Through the split, not as text. Composing normalises whitespace, so
         // comparing the strings would rewrite the document on every keystroke —
         // and a blank line typed at the end of a day would be trimmed away
         // under the caret as it was typed. What matters is whether the document
         // still says what the files say.
-        if (dumpEdits(cm.doc(), days).length > 0) cm.setDoc(body);
+        const datesChanged = days.length !== displayedDumpDays.length ||
+          days.some((day, i) => day.path !== displayedDumpDays[i]?.path);
+        const newDates = days.length - displayedDumpDays.length;
+        const previousDates = days.slice(Math.max(0, newDates));
+        if (newDates > 0 && displayedDumpDays.length > 0 &&
+            previousDates.every((day, i) => day.path === displayedDumpDays[i]?.path) &&
+            dumpEdits(cm.doc(), previousDates, dumpHeadings).length === 0) {
+          // Rollover adds dates ahead of the live text. Keep its whitespace
+          // and undo positions instead of rebuilding the older sections.
+          const added = days.slice(0, newDates);
+          const prefix = composeDump(added) + "\n";
+          cm.setDoc(prefix + cm.doc(), false);
+          dumpHeadings = new Map([
+            ...dumpSections(added).map(day => [day.start, dayOfPath(day.path)] as const),
+            ...[...dumpHeadings].map(([start, day]) => [start + prefix.length, day] as const),
+          ]);
+        } else if (datesChanged || dumpEdits(cm.doc(), days, dumpHeadings).length > 0) {
+          cm.setDoc(body, !datesChanged);
+          markDumpHeadings();
+        }
       } else if (cm.doc() !== body) {
         cm.setDoc(body);
       }
@@ -571,6 +611,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     } else {
       lastEditorKey = editorKey;
     }
+    displayedDumpDays = days ?? [];
 
     // Undo and redo are the editor's history, not model state, so the buttons
     // cannot read them from a paint — but a lit button left lit with nothing
@@ -723,34 +764,6 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
       if (dirty.length > 0) {
         model.persisting = true;
         track(actions.persist(db, dirty).then(propose));
-        return;
-      }
-    }
-
-    // 1b. An empty dump day is residue, never state: a day file is only ever
-    //     created with something already in it. Left behind it is a file the
-    //     dump cannot remove, because dumpEdits loops over the days that exist
-    //     and only ever emits edits — deleting the heading empties the file and
-    //     the next paint composes it straight back.
-    //
-    //     Today is exempt. nap() runs at the end of every propose, and
-    //     capture creates the day file in one proposal before
-    //     writing to it in the next — so an empty today is a file something is
-    //     about to fill, and collecting it races work that has not happened
-    //     yet. Step 1 above happens to intervene on that exact path today, by
-    //     starting a persist and returning before this rule is reached; the
-    //     exemption is here so the rule does not depend on that ordering.
-    if (model.hydrated && !model.persisting) {
-      const today = dumpPathOf(now());
-      const residue = [...model.notes.values()].find(
-        (n) =>
-          !n.deleted &&
-          isDumpPath(n.path) &&
-          n.path !== today &&
-          n.body.trim() === "",
-      );
-      if (residue !== undefined) {
-        propose({ kind: "purged", path: residue.path });
         return;
       }
     }
@@ -984,7 +997,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
 
   // The caret at the top, because the shortcut exists to start writing — not to
   // resume wherever the last visit left off.
-  const enterEditor = () => cm.focusAt(0);
+  const enterEditor = () => cm.focusAt(model.mode === "dump" ? cm.doc().indexOf("\n") + 1 : 0);
 
   const find = (): boolean => {
     if (!editorOnScreen()) return false;

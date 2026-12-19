@@ -405,7 +405,7 @@ export const captureProposals = (
 
 export const attach = async (
   file: Blob,
-  into: Note,
+  into: Pick<Note, "path" | "body">,
   cursor: number,
   now: () => number,
   shrink: Shrinker,
