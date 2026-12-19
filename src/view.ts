@@ -507,9 +507,7 @@ const dumpView = (
       <button type="button" class="dump-template-button" ?disabled=${!model.hydrated} @click=${ctx.onDumpTemplate}>New from template</button>
     </div>
     <div class="days">
-      ${dumpDays(model).length === 0
-        ? html`<p class="empty">Nothing captured yet.</p>`
-        : html`<div id="editor-host"></div>`}
+      ${model.hydrated ? html`<div id="editor-host"></div>` : nothing}
     </div>
     <form
       class="capture"

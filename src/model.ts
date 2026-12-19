@@ -361,18 +361,10 @@ export const withoutBytes = <T extends { encoding: Encoding; body: string }>(
 export const visible = (m: Model): Note[] =>
   [...m.notes.values()].filter((n) => !n.deleted);
 
-// The dump, newest day first. One definition, because the view renders it, the
-// loop composes the document from it and the split reads it back — three
-// answers to "which days, in what order" is three chances to disagree.
-// Empty days are left out, and that is the whole fix for a day file that says
-// nothing still showing as a bare heading: composeDump emits one per day it is
-// given, and dumpEdits only ever edits the days it is given, so a day nobody
-// can see is also a day nobody can accidentally write to. Filtering here rather
-// than in composeDump is what keeps compose, split and sections agreeing — they
-// are all fed from this one list.
+// Saved dump days, newest first. The editor fills in missing calendar dates.
 export const dumpDays = (m: Model): Note[] =>
   visible(m)
-    .filter((n) => isDumpPath(n.path) && n.body.trim() !== "")
+    .filter((n) => isDumpPath(n.path) && n.encoding === "utf8")
     .sort((a, b) => b.path.localeCompare(a.path));
 
 // What the notes view can show and open. An attachment is a record, not a note,
@@ -652,7 +644,7 @@ export const present = (m: Model, p: Proposal): Rejection | null => {
 
     case "dumpOpened": {
       const target = m.notes.get(p.path);
-      if (!target || target.deleted || target.encoding !== "utf8" || !isDumpPath(p.path) || target.body.trim() === "") {
+      if (!target || target.deleted || target.encoding !== "utf8" || !isDumpPath(p.path)) {
         return reject(`Cannot open ${p.path}: it is not a dump day.`);
       }
       m.mode = "dump";
