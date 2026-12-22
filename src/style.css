@@ -1390,10 +1390,10 @@ body {
   display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
 }
 .beeper > * { flex: none; }
-.beeper header, .beeper footer, .beeper-to, .beeper .beeper-row {
+.beeper header, .beeper-reply, .beeper-to, .beeper .beeper-row {
   display: flex; align-items: center; gap: 12px;
 }
-.beeper header, .beeper footer { justify-content: space-between; }
+.beeper header { justify-content: space-between; }
 .beeper h1 { font-size: 22px; margin: 0; }
 .beeper button, .beeper input, .beeper textarea {
   min-height: 44px; padding: 10px 12px; border-radius: 9px; font: inherit;
@@ -1421,4 +1421,28 @@ body {
 .beeper .beeper-send {
   padding-inline: 24px; font-weight: 600; color: var(--bg);
   background: var(--accent); border-color: var(--accent);
+}
+.beeper-to { flex: 1; min-width: 0; }
+.beeper .beeper-refresh { display: grid; place-items: center; width: 44px; padding: 0; flex: none; }
+/* Start at the newest message, keeping the transcript itself in reading order.
+   Extending the top retains the reader's distance from the bottom. */
+.beeper .beeper-thread {
+  display: flex; flex-direction: column-reverse; flex: 1 1 auto; min-height: 84px;
+  overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none;
+}
+.beeper-transcript { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 2px; }
+.beeper-transcript > :is(button, p, .beeper-day) { align-self: center; margin: 6px 0; }
+.beeper-bubble {
+  padding: 9px 13px; border-radius: 15px 15px 15px 4px; align-self: flex-start;
+  background: var(--panel); max-width: 88%; overflow-wrap: anywhere; line-height: 1.4;
+}
+.beeper-bubble.mine { align-self: flex-end; border-radius: 15px 15px 4px 15px; background: var(--selection); color: var(--active-text); }
+.beeper-byline { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; font-size: 12px; margin-bottom: 3px; }
+.beeper-byline time { white-space: nowrap; opacity: .85; }
+.beeper-body { white-space: pre-wrap; }
+.beeper-reply textarea { min-width: 0; resize: vertical; max-height: 32dvh; }
+.beeper-reply .beeper-send { padding-inline: 16px; }
+@media (max-height: 550px) {
+  .beeper { padding-block: 0 4px; gap: 6px; }
+  .beeper-reply textarea { height: 48px; }
 }

@@ -710,6 +710,7 @@ describe("Beeper messages", () => {
     let complete!: () => void;
     const loop = await boot({ ...localOnly(), beeper: {
       supported: true,
+      messages: async () => ({ ok: true, value: { messages: [], nextOffset: null } }),
       list: async () => ({ ok: true, value: { chats: [
         { title: "Taylor", network: "Signal", roomId: "a" },
         { title: "Taylor", network: "Signal", roomId: "b" },
@@ -756,6 +757,10 @@ describe("Beeper messages", () => {
     button("Beeper").click();
     await settle(loop);
     expect(root.textContent).toContain("Accepted by Beeper");
+    expect(chats().length).toBe(2);
+    expect(root.querySelector(".beeper-thread")).toBeNull();
+    chats()[0]!.click();
+    await settle(loop);
     expect(button("Send").disabled).toBe(true);
     expect(loop.model.beeper.drafts.has("a")).toBe(false);
     expect(await getAll(theDb())).toEqual([]);
@@ -767,6 +772,7 @@ describe("Beeper messages", () => {
     let sends = 0;
     const loop = await boot({ ...localOnly(), beeper: {
       supported: true,
+      messages: async () => ({ ok: true, value: { messages: [], nextOffset: null } }),
       list: async (offset) => {
         if (!tries++) return { ok: false, error: "Allow access" };
         const first = { title: "Example", network: "Signal", roomId: "a" };
@@ -800,6 +806,101 @@ describe("Beeper messages", () => {
     expect(root.textContent).toContain("Check Beeper");
     expect(root.querySelector<HTMLTextAreaElement>(".beeper textarea")!.value).toBe("example draft");
     expect(sends).toBe(1);
+    loop.dispose();
+  });
+});
+
+describe("opening one Beeper conversation", () => {
+  const people = [
+    { roomId: "z", title: "Zed", network: "Signal", unreadCount: 8, messagePreview: "private preview" },
+    { roomId: "a", title: "Alex", network: "Signal", direct: true },
+  ];
+  const row = (id: string, timestamp: number, text: string) =>
+    ({ id, timestamp, text, sender: "Group member", mine: id === "two", type: "text" });
+  const list = async () => ({ ok: true as const, value: { chats: people, nextOffset: null } });
+  const click = (selector: string) => root.querySelector<HTMLButtonElement>(selector)!.click();
+
+  it("shows no activity on the list, pages only the selected room, refreshes after send and forgets on exit", async () => {
+    const reads: [string, number][] = [];
+    const loop = await boot({ ...localOnly(), beeper: {
+      supported: true, list,
+      send: async () => ({ ok: true, value: undefined }),
+      messages: async (id, offset) => {
+        reads.push([id, offset]);
+        const current = row("two", 200, "Hi\n<img src=x>");
+        return { ok: true, value: offset
+          ? { messages: [current, row("one", 100, "Earlier")], nextOffset: null }
+          : { messages: [row("three", 300, "Later"), current], nextOffset: 40 } };
+      },
+    } }, root);
+    loop.propose({ kind: "modeChanged", mode: "beeper" });
+    await settle(loop);
+    expect(reads).toEqual([]);
+    const picker = root.querySelector(".beeper-results")!;
+    expect(picker.textContent).not.toContain("private preview");
+    expect(picker.textContent).not.toContain("8");
+    expect(picker.firstElementChild!.textContent).toContain("Alex");
+    click(".beeper-row");
+    await settle(loop);
+    expect(reads).toEqual([["a", 0]]);
+    expect(root.querySelector(".beeper-thread img")).toBeNull();
+    expect(root.querySelector(".beeper-bubble.mine")!.textContent).toContain("You");
+    click(".beeper-transcript button");
+    await settle(loop);
+    expect(reads[1]).toEqual(["a", 40]);
+    expect([...root.querySelectorAll(".beeper-body")].map(b => b.textContent)).toEqual(["Earlier", "Hi\n<img src=x>", "Later"]);
+    const input = root.querySelector<HTMLTextAreaElement>(".beeper textarea")!;
+    input.value = "reply";
+    input.dispatchEvent(new Event("input"));
+    await paint();
+    click(".beeper-send");
+    await settle(loop);
+    expect(reads[2]).toEqual(["a", 0]);
+    loop.propose({ kind: "modeChanged", mode: "notes" });
+    loop.propose({ kind: "modeChanged", mode: "beeper" });
+    await settle(loop);
+    expect(loop.model.beeper.thread).toBeNull();
+    expect(root.textContent).not.toContain("Later");
+    expect(reads.length).toBe(3);
+    expect(await getAll(theDb())).toEqual([]);
+    loop.dispose();
+  });
+
+  it("discards late results even on immediate re-entry and keeps the draft on a failed refresh", async () => {
+    let resolve!: () => void;
+    let attempts = 0;
+    const loop = await boot({ ...localOnly(), beeper: {
+      supported: true, list,
+      send: async () => ({ ok: true, value: undefined }),
+      messages: async () => {
+        const request = ++attempts;
+        if (request === 1) await new Promise<void>(done => { resolve = done; });
+        if (request === 3) return { ok: false, error: "Read failed" };
+        return { ok: true, value: {
+          messages: [row("one", 100, request === 1 ? "Stale message" : "Fresh message")], nextOffset: null,
+        } };
+      },
+    } }, root);
+    loop.propose({ kind: "modeChanged", mode: "beeper" });
+    await settle(loop);
+    click(".beeper-row");
+    await paint();
+    loop.propose({ kind: "beeperSelect", roomId: null });
+    await paint();
+    click(".beeper-row");
+    await paint();
+    resolve();
+    await settle(loop);
+    expect(root.textContent).toContain("Fresh message");
+    expect(root.textContent).not.toContain("Stale message");
+    const input = root.querySelector<HTMLTextAreaElement>(".beeper textarea")!;
+    input.value = "draft";
+    input.dispatchEvent(new Event("input"));
+    click(".beeper-refresh");
+    await settle(loop);
+    expect(root.textContent).toContain("Read failed");
+    expect(input.value).toBe("draft");
+    expect(root.textContent).toContain("Fresh message");
     loop.dispose();
   });
 });

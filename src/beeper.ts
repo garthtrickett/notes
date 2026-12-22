@@ -9,6 +9,7 @@ export interface BeeperChat {
 
 interface BeeperNative {
   chats(options: { offset: number }): Promise<{ chats: unknown; nextOffset?: number }>;
+  messages(options: { roomId: string; offset: number }): Promise<unknown>;
   send(options: { roomId: string; text: string }): Promise<void>;
 }
 
@@ -56,6 +57,52 @@ export const listChats = async (offset = 0): Promise<BeeperResult<ChatPage>> => 
   }
 };
 
+export interface BeeperMessage {
+  readonly id: string;
+  readonly timestamp: number;
+  readonly mine: boolean;
+  readonly sender: string;
+  readonly text: string;
+  readonly type: string;
+}
+
+export interface MessagePage {
+  readonly messages: readonly BeeperMessage[];
+  readonly nextOffset: number | null;
+}
+
+export const parseMessages = (value: unknown, roomId: string, offset: number): MessagePage => {
+  if (!value || typeof value !== "object" || !("messages" in value) || !Array.isArray(value.messages)) {
+    throw new Error("Couldn’t read Beeper messages.");
+  }
+  const messages: BeeperMessage[] = [];
+  for (const row of value.messages) {
+    if (!row || row.roomId !== roomId || typeof row.id !== "string" || !row.id ||
+        typeof row.mine !== "boolean" || !Number.isSafeInteger(row.timestamp) ||
+        row.timestamp < 0 || row.timestamp > 8.64e15) continue;
+    messages.push({
+      id: row.id, mine: row.mine,
+      timestamp: row.timestamp < 1e11 ? row.timestamp * 1000 : row.timestamp,
+      sender: typeof row.sender === "string" ? row.sender : "",
+      text: typeof row.text === "string" ? row.text : "",
+      type: typeof row.type === "string" ? row.type : "",
+    });
+  }
+  const next = "nextOffset" in value ? value.nextOffset : null;
+  return { messages, nextOffset: typeof next === "number" && Number.isSafeInteger(next) && next > offset ? next : null };
+};
+
+export const listMessages = async (roomId: string, offset: number): Promise<BeeperResult<MessagePage>> => {
+  if (!beeperAvailable() || !roomId.trim() || roomId.includes(",")) {
+    return { ok: false, error: "Choose a Beeper chat on Android." };
+  }
+  try {
+    return { ok: true, value: parseMessages(await native.messages({ roomId, offset }), roomId, offset) };
+  } catch (cause) {
+    return { ok: false, error: messageOf(cause) };
+  }
+};
+
 export const sendToChat = async (roomId: string, text: string): Promise<BeeperResult<void>> => {
   if (!beeperAvailable()) return { ok: false, error: "Beeper requires the Android app." };
   if (!roomId.trim() || !text.trim()) return { ok: false, error: "Choose a chat and write a message." };
@@ -73,5 +120,6 @@ const messageOf = (cause: unknown): string =>
 export interface Beeper {
   readonly supported: boolean;
   readonly list: typeof listChats;
+  readonly messages: typeof listMessages;
   readonly send: typeof sendToChat;
 }

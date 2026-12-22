@@ -37,7 +37,7 @@ import type { VaultConfig } from "./view-settings.ts";
 import { createEditor, type EditorHandle } from "./editor.ts";
 import { followLink, resolveLink } from "./links.ts";
 import { titleFor, urlFor } from "./url.ts";
-import { beeperAvailable, listChats, sendToChat, type Beeper } from "./beeper.ts";
+import { beeperAvailable, listChats, listMessages, sendToChat, type Beeper } from "./beeper.ts";
 import { emptyBeeper } from "./beeper-model.ts";
 import { nativeAudioLibrary, type AudioLibrary } from "./audio-library.ts";
 import type { AudioConnection } from "./audio.ts";
@@ -108,7 +108,7 @@ const QUIET_MS = 1_500;
 export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
   const { db, github, now, schedule, shrink } = deps;
   const model = createModel();
-  const beeper = deps.beeper ?? { supported: beeperAvailable(), list: listChats, send: sendToChat };
+  const beeper = deps.beeper ?? { supported: beeperAvailable(), list: listChats, messages: listMessages, send: sendToChat };
   model.beeper = emptyBeeper(beeper.supported);
   model.theme = deps.theme ?? "dark";
   const audioStorageTest = deps.audioStorageTest ?? nativeStorageTest();
@@ -865,7 +865,20 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     }
     const taskHasDate = p.kind === "taskAdded" && model.modal?.kind === "newTask" && (model.modal.draft.date !== "" || Boolean(model.modal.draft.after));
     const previousHead = model.remoteHead;
+    const previousThread = model.beeper.thread;
     const rejection = present(model, p);
+    // Every return to the Beeper tab starts at the private picker. Drafts
+    // survive navigation, but the conversation and pending read do not.
+    if (model.mode !== "beeper" && model.beeper.selected) {
+      model.beeper = { ...model.beeper, selected: null, thread: null, accepted: false, error: null };
+    }
+    const { thread, selected } = model.beeper;
+    if (selected && thread && thread !== previousThread && thread.pending !== null) {
+      track(beeper.messages(selected.roomId, thread.pending).then(result => {
+        // Object identity also handles closing and immediately reopening the same room.
+        if (!disposed && model.beeper.thread === thread) propose({ kind: "beeperReadFinished", result });
+      }));
+    }
     if (rejection === null && p.kind === "themeToggled") deps.onThemeChanged?.(model.theme);
     if (rejection === null && p.kind === "pulled" && p.remaining === 0) {
       pulledAt = checkedAt = now();
@@ -891,7 +904,7 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     }
     if (!rejection && p.kind === "beeperSend") {
       track(beeper.send(p.roomId, p.text).then(result => {
-        if (!disposed) propose({ kind: "beeperFinished", result });
+        if (!disposed) propose({ kind: "beeperFinished", roomId: p.roomId, result });
       }));
     }
     if (rejection === null && p.kind === "audioReconnect") connectAudio();
