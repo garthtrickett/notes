@@ -5,10 +5,12 @@ export interface BeeperChat {
   readonly title: string;
   readonly network: string | null;
   readonly direct?: boolean;
+  readonly alerts?: boolean;
 }
 
 interface BeeperNative {
   chats(options: { offset: number }): Promise<{ chats: unknown; nextOffset?: number }>;
+  setAlerts(options: { roomId: string; title: string; enabled: boolean }): Promise<void>;
   messages(options: { roomId: string; offset: number }): Promise<unknown>;
   send(options: { roomId: string; text: string }): Promise<void>;
 }
@@ -29,6 +31,7 @@ export const parseChats = (value: unknown): BeeperChat[] => {
     const title = typeof row.title === "string" ? row.title.trim() : "";
     const network = typeof row.network === "string" ? row.network : null;
     chats.push({ roomId, title: title || "Unknown chat", network,
+      ...(typeof row.alerts === "boolean" ? { alerts: row.alerts } : {}),
       ...(typeof row.direct === "boolean" ? { direct: row.direct } : {}) });
   }
   return chats;
@@ -103,6 +106,16 @@ export const listMessages = async (roomId: string, offset: number): Promise<Beep
   }
 };
 
+export const setChatAlerts = async (chat: BeeperChat, enabled: boolean): Promise<BeeperResult<void>> => {
+  if (!beeperAvailable()) return { ok: false, error: "Beeper alerts require the Android app." };
+  try {
+    await native.setAlerts({ roomId: chat.roomId, title: chat.title, enabled });
+    return { ok: true, value: undefined };
+  } catch (cause) {
+    return { ok: false, error: messageOf(cause) };
+  }
+};
+
 export const sendToChat = async (roomId: string, text: string): Promise<BeeperResult<void>> => {
   if (!beeperAvailable()) return { ok: false, error: "Beeper requires the Android app." };
   if (!roomId.trim() || !text.trim()) return { ok: false, error: "Choose a chat and write a message." };
@@ -121,5 +134,6 @@ export interface Beeper {
   readonly supported: boolean;
   readonly list: typeof listChats;
   readonly messages: typeof listMessages;
+  readonly setAlerts: typeof setChatAlerts;
   readonly send: typeof sendToChat;
 }
