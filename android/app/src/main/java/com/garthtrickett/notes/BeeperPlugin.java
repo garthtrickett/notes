@@ -13,7 +13,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-// Only read chat metadata. Ask for send access on the user's first Send.
+// Chat discovery excludes unread state and previews. History requires an individual room.
 @CapacitorPlugin(name = "Beeper", permissions = {
     @Permission(alias = "chats", strings = {"com.beeper.android.permission.READ_PERMISSION"}),
     @Permission(alias = "send", strings = {"com.beeper.android.permission.SEND_PERMISSION"})
@@ -79,6 +79,63 @@ public class BeeperPlugin extends Plugin {
             call.reject(ACCESS);
         } catch (Exception e) {
             call.reject("Couldn’t load chats. Open Beeper and check that you’re signed in.");
+        }
+    }
+
+    // Use only the read permission already granted to load the picker. Never
+    // issue an unfiltered query or forward rows from a different room.
+    @PluginMethod
+    public void messages(PluginCall call) {
+        String room = call.getString("roomId");
+        if (room == null || room.trim().isEmpty() || room.contains(",")) {
+            call.reject("Choose one chat.");
+            return;
+        }
+        if (getPermissionState("chats") != PermissionState.GRANTED) {
+            call.reject(ACCESS);
+            return;
+        }
+        int offset = Math.max(0, call.getInt("offset", 0));
+        final int limit = 40;
+        Uri uri = API.buildUpon().appendPath("messages").appendQueryParameter("roomIds", room)
+            .appendQueryParameter("limit", String.valueOf(limit))
+            .appendQueryParameter("offset", String.valueOf(offset)).build();
+        String[] columns = {"roomId", "originalId", "timestamp", "isSentByMe", "isDeleted",
+                            "displayName", "type", "text_content"};
+        try (Cursor cursor = getContext().getContentResolver().query(uri, columns, null, null, null)) {
+            if (cursor == null) {
+                call.reject(INSTALL);
+                return;
+            }
+            int roomId = cursor.getColumnIndexOrThrow("roomId");
+            int id = cursor.getColumnIndexOrThrow("originalId");
+            int timestamp = cursor.getColumnIndexOrThrow("timestamp");
+            int mine = cursor.getColumnIndexOrThrow("isSentByMe");
+            int deleted = cursor.getColumnIndexOrThrow("isDeleted");
+            int sender = cursor.getColumnIndex("displayName");
+            int type = cursor.getColumnIndex("type");
+            int text = cursor.getColumnIndexOrThrow("text_content");
+            JSArray rows = new JSArray();
+            while (cursor.moveToNext()) {
+                if (!room.equals(cursor.getString(roomId)) || cursor.getInt(deleted) != 0) continue;
+                JSObject message = new JSObject();
+                message.put("roomId", room);
+                message.put("id", cursor.getString(id));
+                message.put("timestamp", cursor.getLong(timestamp));
+                message.put("mine", cursor.getInt(mine) != 0);
+                if (sender >= 0) message.put("sender", cursor.getString(sender));
+                if (type >= 0) message.put("type", cursor.getString(type));
+                message.put("text", cursor.getString(text));
+                rows.put(message);
+            }
+            JSObject result = new JSObject();
+            result.put("messages", rows);
+            if (cursor.getCount() >= limit) result.put("nextOffset", offset + cursor.getCount());
+            call.resolve(result);
+        } catch (SecurityException e) {
+            call.reject(ACCESS);
+        } catch (Exception e) {
+            call.reject("Couldn’t load this conversation. Check that Beeper is up to date and signed in.");
         }
     }
 

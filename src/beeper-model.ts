@@ -1,4 +1,11 @@
-import type { BeeperChat, BeeperResult, ChatPage } from "./beeper.ts";
+import type { BeeperChat, BeeperMessage, BeeperResult, ChatPage, MessagePage } from "./beeper.ts";
+
+export interface Conversation extends MessagePage {
+  readonly pending: number | null;
+  readonly error: string | null;
+}
+
+const openConversation = (): Conversation => ({ messages: [], nextOffset: null, pending: 0, error: null });
 
 // This state lives only for the vault session. The saved tab location carries
 // no chat identity, draft, or send action.
@@ -7,6 +14,7 @@ export interface BeeperModel {
   readonly chats: ReadonlyMap<string, BeeperChat>;
   readonly offset: number | null;
   readonly query: string;
+  readonly thread: Conversation | null;
   readonly selected: BeeperChat | null;
   readonly drafts: ReadonlyMap<string, string>;
   readonly busy: "loading" | "sending" | null;
@@ -15,7 +23,7 @@ export interface BeeperModel {
 }
 
 export const emptyBeeper = (supported = false): BeeperModel => ({
-  supported, chats: new Map(), offset: 0, query: "", selected: null,
+  supported, chats: new Map(), offset: 0, query: "", thread: null, selected: null,
   drafts: new Map(), busy: null, error: null, accepted: false,
 });
 
@@ -24,9 +32,11 @@ export type BeeperProposal =
   | { kind: "beeperLoaded"; offset: number; result: BeeperResult<ChatPage> }
   | { kind: "beeperFilter"; query: string }
   | { kind: "beeperSelect"; roomId: string | null }
+  | { kind: "beeperRead"; roomId: string; offset: number }
+  | { kind: "beeperReadFinished"; result: BeeperResult<MessagePage> }
   | { kind: "beeperEdit"; roomId: string; text: string }
   | { kind: "beeperSend"; roomId: string; text: string }
-  | { kind: "beeperFinished"; result: BeeperResult<void> };
+  | { kind: "beeperFinished"; roomId: string; result: BeeperResult<void> };
 
 export const isBeeperProposal = (p: { kind: string }): p is BeeperProposal => p.kind.startsWith("beeper");
 
@@ -39,12 +49,28 @@ export const presentBeeper = (m: BeeperModel, p: BeeperProposal): BeeperModel | 
     for (const chat of p.result.value.chats) chats.set(chat.roomId, chat);
     return { ...m, busy: null, chats, offset: p.result.value.nextOffset };
   }
+  if (p.kind === "beeperRead") {
+    if (!m.thread || m.selected?.roomId !== p.roomId || m.thread.pending !== null ||
+        (p.offset !== 0 && p.offset !== m.thread.nextOffset)) return null;
+    return { ...m, thread: { ...m.thread, pending: p.offset, error: null } };
+  }
+  if (p.kind === "beeperReadFinished") {
+    const t = m.thread;
+    if (!t || t.pending === null) return null;
+    if (!p.result.ok) return { ...m, thread: { ...t, pending: null, error: p.result.error } };
+    // Offsets can overlap when a new message arrives while reading older pages.
+    const rows = new Map<string, BeeperMessage>();
+    for (const row of p.result.value.messages) rows.set(row.id, row);
+    if (t.pending > 0) for (const row of t.messages) rows.set(row.id, row);
+    const messages = [...rows.values()].sort((a, b) => a.timestamp - b.timestamp);
+    return { ...m, thread: { messages, nextOffset: p.result.value.nextOffset, pending: null, error: null } };
+  }
   if (p.kind === "beeperFinished") {
-    if (m.busy !== "sending" || !m.selected) return null;
+    if (m.busy !== "sending") return null;
     if (!p.result.ok) return { ...m, busy: null, error: p.result.error };
     const drafts = new Map(m.drafts);
-    drafts.delete(m.selected.roomId);
-    return { ...m, busy: null, drafts, accepted: true };
+    drafts.delete(p.roomId);
+    return { ...m, busy: null, drafts, accepted: true, thread: m.selected ? openConversation() : null };
   }
   if (p.kind === "beeperFilter" && !m.selected) return { ...m, query: p.query };
   if (m.busy) return null;
@@ -55,7 +81,7 @@ export const presentBeeper = (m: BeeperModel, p: BeeperProposal): BeeperModel | 
     case "beeperSelect": {
       const selected = p.roomId === null ? null : m.chats.get(p.roomId);
       if (selected === undefined) return null;
-      return { ...m, selected, error: null, accepted: false };
+      return { ...m, selected, thread: selected ? openConversation() : null, error: null, accepted: false };
     }
     case "beeperEdit": {
       if (p.roomId !== m.selected?.roomId) return null;

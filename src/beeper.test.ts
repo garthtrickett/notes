@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { beeperAvailable, listChats, parseChats, sendToChat } from "./beeper.ts";
+import { beeperAvailable, listChats, parseChats, parseMessages, sendToChat } from "./beeper.ts";
 
 describe("reading what the provider handed back", () => {
   it("takes the rows it can send to", () => {
@@ -54,4 +54,14 @@ describe("off a native shell", () => {
     const sent = await sendToChat("!a:beeper.com", "   ");
     expect(sent.ok).toBe(false);
   });
+});
+
+it("drops rows from other rooms and invalid metadata at the message boundary", () => {
+  const item = { id: "one", roomId: "a", timestamp: 1700000000, text: "Hello", mine: false };
+  const page = parseMessages({ nextOffset: 40, messages: [
+    null, item, { ...item, timestamp: null }, { ...item, roomId: "b" }, { ...item, id: "" },
+  ] }, "a", 0);
+  expect(page.messages).toEqual([{ id: "one", timestamp: 1700000000000, text: "Hello", mine: false, sender: "", type: "" }]);
+  expect(page.nextOffset).toBe(40);
+  expect(parseMessages({ nextOffset: 40, messages: [] }, "a", 40).nextOffset).toBeNull();
 });
