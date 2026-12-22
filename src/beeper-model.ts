@@ -20,11 +20,13 @@ export interface BeeperModel {
   readonly busy: "loading" | "sending" | null;
   readonly error: string | null;
   readonly accepted: boolean;
+  readonly savingAlerts: string | null;
+  readonly alertError: string | null;
 }
 
 export const emptyBeeper = (supported = false): BeeperModel => ({
   supported, chats: new Map(), offset: 0, query: "", thread: null, selected: null,
-  drafts: new Map(), busy: null, error: null, accepted: false,
+  drafts: new Map(), busy: null, error: null, accepted: false, savingAlerts: null, alertError: null,
 });
 
 export type BeeperProposal =
@@ -34,6 +36,8 @@ export type BeeperProposal =
   | { kind: "beeperSelect"; roomId: string | null }
   | { kind: "beeperRead"; roomId: string; offset: number }
   | { kind: "beeperReadFinished"; result: BeeperResult<MessagePage> }
+  | { kind: "beeperSetAlerts"; roomId: string; enabled: boolean }
+  | { kind: "beeperAlertsSaved"; roomId: string; enabled: boolean; result: BeeperResult<void> }
   | { kind: "beeperEdit"; roomId: string; text: string }
   | { kind: "beeperSend"; roomId: string; text: string }
   | { kind: "beeperFinished"; roomId: string; result: BeeperResult<void> };
@@ -48,6 +52,19 @@ export const presentBeeper = (m: BeeperModel, p: BeeperProposal): BeeperModel | 
     const chats = new Map(p.offset === 0 ? [] : m.chats);
     for (const chat of p.result.value.chats) chats.set(chat.roomId, chat);
     return { ...m, busy: null, chats, offset: p.result.value.nextOffset };
+  }
+  if (p.kind === "beeperSetAlerts") {
+    if (m.busy || m.savingAlerts || m.selected?.roomId !== p.roomId || !!m.selected.alerts === p.enabled) return null;
+    return { ...m, savingAlerts: p.roomId, alertError: null };
+  }
+  if (p.kind === "beeperAlertsSaved") {
+    if (m.savingAlerts !== p.roomId) return null;
+    const open = m.selected?.roomId === p.roomId;
+    if (!p.result.ok) return { ...m, savingAlerts: null, alertError: open ? p.result.error : null };
+    const chats = new Map(m.chats);
+    const chat = chats.get(p.roomId);
+    if (chat) chats.set(p.roomId, { ...chat, alerts: p.enabled });
+    return { ...m, savingAlerts: null, chats, selected: open ? chats.get(p.roomId) ?? null : m.selected };
   }
   if (p.kind === "beeperRead") {
     if (!m.thread || m.selected?.roomId !== p.roomId || m.thread.pending !== null ||
@@ -76,12 +93,12 @@ export const presentBeeper = (m: BeeperModel, p: BeeperProposal): BeeperModel | 
   if (m.busy) return null;
   switch (p.kind) {
     case "beeperLoad":
-      if (m.selected || (p.offset !== 0 && p.offset !== m.offset)) return null;
+      if (m.savingAlerts || m.selected || (p.offset !== 0 && p.offset !== m.offset)) return null;
       return { ...m, busy: "loading", error: null };
     case "beeperSelect": {
       const selected = p.roomId === null ? null : m.chats.get(p.roomId);
       if (selected === undefined) return null;
-      return { ...m, selected, thread: selected ? openConversation() : null, error: null, accepted: false };
+      return { ...m, selected, thread: selected ? openConversation() : null, alertError: null, error: null, accepted: false };
     }
     case "beeperEdit": {
       if (p.roomId !== m.selected?.roomId) return null;

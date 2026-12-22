@@ -1446,3 +1446,16 @@ body {
   .beeper { padding-block: 0 4px; gap: 6px; }
   .beeper-reply textarea { height: 48px; }
 }
+.beeper .beeper-alerts {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 14px; text-align: left; padding: 6px 12px;
+}
+.beeper-switch {
+  flex: none; width: 40px; height: 24px; padding: 3px; border-radius: 12px;
+  background: var(--muted);
+}
+.beeper-switch::after {
+  display: block; content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--bg);
+}
+.beeper-alerts[aria-checked="true"] .beeper-switch { background: var(--accent); }
+.beeper-alerts[aria-checked="true"] .beeper-switch::after { transform: translateX(16px); }

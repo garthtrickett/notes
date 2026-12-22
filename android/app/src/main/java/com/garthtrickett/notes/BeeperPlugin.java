@@ -56,6 +56,7 @@ public class BeeperPlugin extends Plugin {
                 call.reject(INSTALL);
                 return;
             }
+            java.util.Set<String> alerts = BeeperAlerts.enabled(getContext());
             JSArray chats = new JSArray();
             int roomId = cursor.getColumnIndexOrThrow("roomId");
             int title = cursor.getColumnIndex("title");
@@ -66,6 +67,7 @@ public class BeeperPlugin extends Plugin {
                 if (id == null || id.isEmpty()) continue;
                 JSObject chat = new JSObject();
                 chat.put("roomId", id);
+                chat.put("alerts", alerts.contains(id));
                 if (title >= 0) chat.put("title", cursor.getString(title));
                 if (protocol >= 0) chat.put("network", cursor.getString(protocol));
                 if (direct >= 0 && !cursor.isNull(direct)) chat.put("direct", cursor.getInt(direct) != 0);
@@ -137,6 +139,38 @@ public class BeeperPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Couldn’t load this conversation. Check that Beeper is up to date and signed in.");
         }
+    }
+
+    @PluginMethod
+    public void setAlerts(PluginCall call) {
+        String room = call.getString("roomId");
+        Boolean enabled = call.getBoolean("enabled");
+        if (room == null || enabled == null) {
+            call.reject("Choose a chat and an alert setting.");
+            return;
+        }
+        if (enabled && getPermissionState("chats") != PermissionState.GRANTED) {
+            call.reject(ACCESS);
+            return;
+        }
+        if (enabled && !Alarms.canInstant(getContext())) {
+            call.reject("Enable notifications and Instant alerts in Android Settings → Apps → Notes, then try again.");
+            return;
+        }
+        // Serialize opt-ins with the provider scans without blocking Android's main thread.
+        android.content.Context app = getContext().getApplicationContext();
+        Runnable update = () -> {
+            try {
+                BeeperAlerts.set(app, room, call.getString("title"), enabled);
+                call.resolve();
+            } catch (Exception unavailable) {
+                call.reject("Couldn’t save this alert. Check Beeper and try again.");
+            }
+        };
+        // Disable on Capacitor's plugin thread so an in-flight read sees the
+        // revocation before it can commit and ring.
+        if (enabled) BeeperAlertJob.WORKER.execute(update);
+        else update.run();
     }
 
     @PluginMethod

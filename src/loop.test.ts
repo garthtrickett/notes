@@ -710,6 +710,7 @@ describe("Beeper messages", () => {
     let complete!: () => void;
     const loop = await boot({ ...localOnly(), beeper: {
       supported: true,
+      setAlerts: async () => ({ ok: true, value: undefined }),
       messages: async () => ({ ok: true, value: { messages: [], nextOffset: null } }),
       list: async () => ({ ok: true, value: { chats: [
         { title: "Taylor", network: "Signal", roomId: "a" },
@@ -772,6 +773,7 @@ describe("Beeper messages", () => {
     let sends = 0;
     const loop = await boot({ ...localOnly(), beeper: {
       supported: true,
+      setAlerts: async () => ({ ok: true, value: undefined }),
       messages: async () => ({ ok: true, value: { messages: [], nextOffset: null } }),
       list: async (offset) => {
         if (!tries++) return { ok: false, error: "Allow access" };
@@ -823,7 +825,7 @@ describe("opening one Beeper conversation", () => {
   it("shows no activity on the list, pages only the selected room, refreshes after send and forgets on exit", async () => {
     const reads: [string, number][] = [];
     const loop = await boot({ ...localOnly(), beeper: {
-      supported: true, list,
+      supported: true, list, setAlerts: async () => ({ ok: true, value: undefined }),
       send: async () => ({ ok: true, value: undefined }),
       messages: async (id, offset) => {
         reads.push([id, offset]);
@@ -870,7 +872,7 @@ describe("opening one Beeper conversation", () => {
     let resolve!: () => void;
     let attempts = 0;
     const loop = await boot({ ...localOnly(), beeper: {
-      supported: true, list,
+      supported: true, list, setAlerts: async () => ({ ok: true, value: undefined }),
       send: async () => ({ ok: true, value: undefined }),
       messages: async () => {
         const request = ++attempts;
@@ -903,4 +905,59 @@ describe("opening one Beeper conversation", () => {
     expect(root.textContent).toContain("Fresh message");
     loop.dispose();
   });
+});
+
+it("changes incoming alerts only inside the selected chat and waits for native confirmation", async () => {
+  const changes: [string, boolean][] = [];
+  let complete!: () => void;
+  const loop = await boot({ ...localOnly(), beeper: {
+    supported: true,
+    list: async () => ({ ok: true, value: { chats: [
+      { roomId: "a", title: "Alex", network: "Signal", alerts: false },
+      { roomId: "b", title: "Alex", network: "Signal", alerts: false },
+    ], nextOffset: null } }),
+    messages: async () => ({ ok: true, value: { messages: [], nextOffset: null } }),
+    send: async () => { throw Error("Toggling must not send"); },
+    setAlerts: async (chat, enabled) => {
+      changes.push([chat.roomId, enabled]);
+      if (changes.length === 1) await new Promise<void>(resolve => { complete = resolve; });
+      if (changes.length === 2) return { ok: false, error: "Couldn’t save this alert" };
+      return { ok: true, value: undefined };
+    },
+  } }, root);
+  loop.propose({ kind: "modeChanged", mode: "beeper" });
+  await settle(loop);
+  const toggle = () => root.querySelector<HTMLButtonElement>(".beeper [role=switch]");
+  const open = (roomId: string | null) => loop.propose({ kind: "beeperSelect", roomId });
+  expect(toggle()).toBeNull();
+  open("b");
+  await settle(loop);
+  expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+  toggle()!.click();
+  toggle()!.click();
+  await paint();
+  expect(toggle()!.disabled).toBe(true);
+  expect(changes).toEqual([["b", true]]);
+  open(null);
+  open("a");
+  complete();
+  await settle(loop);
+  expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+  open(null);
+  await paint();
+  expect(toggle()).toBeNull();
+  expect(root.querySelector(".beeper-results")!.textContent).not.toContain("Alert");
+  open("b");
+  await settle(loop);
+  expect(toggle()!.getAttribute("aria-checked")).toBe("true");
+  toggle()!.click();
+  await settle(loop);
+  expect(root.textContent).toContain("Couldn’t save this alert");
+  expect(toggle()!.getAttribute("aria-checked")).toBe("true");
+  toggle()!.click();
+  await settle(loop);
+  expect(toggle()!.getAttribute("aria-checked")).toBe("false");
+  expect(changes).toEqual([["b", true], ["b", false], ["b", false]]);
+  expect(await getAll(theDb())).toEqual([]);
+  loop.dispose();
 });

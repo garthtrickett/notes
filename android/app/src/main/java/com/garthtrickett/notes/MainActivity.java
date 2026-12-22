@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
         AlarmNote.accept(this, getIntent());
         try { DeliveryJobs.periodic(this); } catch (java.io.IOException ignored) { /* Fetch media reports scheduling failures. */ }
         DeliveryPush.configure(this);
+        BeeperAlertJob.restore(this);
     }
 
     @Override protected void onNewIntent(Intent intent) {

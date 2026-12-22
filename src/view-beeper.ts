@@ -31,7 +31,7 @@ const picker = (m: BeeperModel, propose: Propose) => {
   const offset = m.offset;
   return html`
     <header><h1>Chats</h1>
-      <button ?disabled=${!!m.busy} @click=${() => propose({ kind: "beeperLoad", offset: 0 })}>
+      <button ?disabled=${!!m.busy || !!m.savingAlerts} @click=${() => propose({ kind: "beeperLoad", offset: 0 })}>
         ${m.offset === 0 ? "Load chats" : "Refresh"}
       </button>
     </header>
@@ -49,7 +49,7 @@ const picker = (m: BeeperModel, propose: Propose) => {
         </button>`)}
       ${m.busy ? html`<p role="status">Loading chats…</p>` : nothing}
       ${offset !== null && offset > 0 && !m.busy ? html`
-        <button class="beeper-more" @click=${() => propose({ kind: "beeperLoad", offset })}>Load more chats</button>` : nothing}
+        <button class="beeper-more" ?disabled=${!!m.savingAlerts} @click=${() => propose({ kind: "beeperLoad", offset })}>Load more chats</button>` : nothing}
     </div>`;
 };
 
@@ -105,6 +105,13 @@ const composer = (m: BeeperModel, chat: BeeperChat, propose: Propose) => {
       </button>
       <button ?disabled=${!!m.busy} @click=${() => propose({ kind: "beeperSelect", roomId: null })}>Chats</button>
     </header>
+    <button class="beeper-alerts" role="switch" aria-label="Alert on incoming messages"
+      aria-checked=${chat.alerts ? "true" : "false"} ?disabled=${!!m.savingAlerts || !!m.busy}
+      @click=${() => propose({ kind: "beeperSetAlerts", roomId, enabled: !chat.alerts })}>
+      <span>${m.savingAlerts === roomId ? "Saving…" : "Alert on incoming messages"}</span>
+      <span class="beeper-switch" aria-hidden="true"></span>
+    </button>
+    ${m.alertError ? html`<p role="alert">${m.alertError}</p>` : nothing}
     ${guard([m.thread, chat], () => m.thread
       ? keyed(m.thread.messages.at(-1), conversation(m.thread, chat, propose))
       : nothing)}

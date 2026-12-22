@@ -302,6 +302,14 @@ final class Alarms {
         return nm != null && nm.canUseFullScreenIntent();
     }
 
+    static boolean canInstant(Context context) {
+        if (!canNotify(context)) return false;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager.getNotificationChannel(INSTANT_CHANNEL);
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
     static boolean canNotify(Context context) {
         return NotificationManagerCompat.from(context).areNotificationsEnabled();
     }
@@ -372,7 +380,7 @@ final class Alarms {
         if (nm.getNotificationChannel(id) != null) return;
         NotificationChannel c = new NotificationChannel(id, instant ? "Instant alerts" : "Alarms",
             NotificationManager.IMPORTANCE_HIGH);
-        c.setDescription(instant ? "Instant reminders sent from Paseo."
+        c.setDescription(instant ? "Instant reminders from Paseo and selected Beeper chats."
             : "Tasks flagged with ! ring here until Done or Snooze.");
         // USAGE_ALARM is what puts this on the alarm volume, rings through
         // silent mode, and lets Do Not Disturb treat it as an alarm.

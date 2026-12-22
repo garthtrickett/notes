@@ -65,3 +65,9 @@ it("drops rows from other rooms and invalid metadata at the message boundary", (
   expect(page.nextOffset).toBe(40);
   expect(parseMessages({ nextOffset: 40, messages: [] }, "a", 40).nextOffset).toBeNull();
 });
+
+it("allows a saved per-room alert switch without surfacing activity", () => {
+  expect(parseChats({ chats: [
+    { roomId: "room", title: "Group", alerts: true, unreadCount: 5, messagePreview: "hidden" },
+  ] })).toEqual([{ roomId: "room", title: "Group", network: null, alerts: true }]);
+});

@@ -59,6 +59,7 @@
 
         <activity android:name=".DeliveryActivity" android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <service android:name=".BeeperAlertJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".DeliveryJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".DeliveryService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".WidgetRefreshService" android:exported="false" android:foregroundServiceType="dataSync" />

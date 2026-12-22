@@ -37,7 +37,7 @@ import type { VaultConfig } from "./view-settings.ts";
 import { createEditor, type EditorHandle } from "./editor.ts";
 import { followLink, resolveLink } from "./links.ts";
 import { titleFor, urlFor } from "./url.ts";
-import { beeperAvailable, listChats, listMessages, sendToChat, type Beeper } from "./beeper.ts";
+import { beeperAvailable, listChats, listMessages, sendToChat, setChatAlerts, type Beeper } from "./beeper.ts";
 import { emptyBeeper } from "./beeper-model.ts";
 import { nativeAudioLibrary, type AudioLibrary } from "./audio-library.ts";
 import type { AudioConnection } from "./audio.ts";
@@ -108,7 +108,7 @@ const QUIET_MS = 1_500;
 export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
   const { db, github, now, schedule, shrink } = deps;
   const model = createModel();
-  const beeper = deps.beeper ?? { supported: beeperAvailable(), list: listChats, messages: listMessages, send: sendToChat };
+  const beeper = deps.beeper ?? { supported: beeperAvailable(), list: listChats, messages: listMessages, setAlerts: setChatAlerts, send: sendToChat };
   model.beeper = emptyBeeper(beeper.supported);
   model.theme = deps.theme ?? "dark";
   const audioStorageTest = deps.audioStorageTest ?? nativeStorageTest();
@@ -900,6 +900,11 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     if (!rejection && p.kind === "beeperLoad") {
       track(beeper.list(p.offset).then(result => {
         if (!disposed) propose({ kind: "beeperLoaded", offset: p.offset, result });
+      }));
+    }
+    if (!rejection && p.kind === "beeperSetAlerts" && selected) {
+      track(beeper.setAlerts(selected, p.enabled).then(result => {
+        if (!disposed) propose({ kind: "beeperAlertsSaved", roomId: p.roomId, enabled: p.enabled, result });
       }));
     }
     if (!rejection && p.kind === "beeperSend") {
