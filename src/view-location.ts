@@ -10,7 +10,7 @@ export interface ViewLocation {
 }
 
 export const emptyLocation: ViewLocation = { mode: "notes", openPath: null, preview: false };
-const modes: readonly string[] = ["notes", "dump", "tasks", "archive", "trash", "settings", "audio"];
+const modes: readonly string[] = ["notes", "dump", "tasks", "archive", "trash", "settings", "audio", "beeper"];
 
 export const parseLocation = (value: unknown): ViewLocation | null => {
   if (typeof value !== "object" || value === null) return null;

@@ -687,3 +687,119 @@ describe("daily dump templates", () => {
     loop.dispose();
   });
 });
+
+describe("Beeper messages", () => {
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+  const chats = () => root.querySelectorAll<HTMLButtonElement>(".beeper-row");
+  const edit = (selector: string, text: string) => {
+    const field = root.querySelector<HTMLInputElement>(selector)!;
+    field.value = text;
+    field.dispatchEvent(new Event("input"));
+  };
+
+  it("keeps chat metadata and permissions off the web, even for a restored tab", async () => {
+    const loop = await boot({ ...localOnly(), initialView: { ...emptyLocation, mode: "beeper" } }, root);
+    await settle(loop);
+    expect(loop.model.mode).toBe("notes");
+    expect(button("Beeper")).toBeUndefined();
+    loop.dispose();
+  });
+
+  it("binds drafts to rooms across tabs, submits only once and never writes to the vault", async () => {
+    const sent: string[][] = [];
+    let complete!: () => void;
+    const loop = await boot({ ...localOnly(), beeper: {
+      supported: true,
+      list: async () => ({ ok: true, value: { chats: [
+        { title: "Taylor", network: "Signal", roomId: "a" },
+        { title: "Taylor", network: "Signal", roomId: "b" },
+      ], nextOffset: null } }),
+      send: async (id, text) => {
+        sent.push([id, text]);
+        await new Promise<void>(resolve => { complete = resolve; });
+        return { ok: true, value: undefined };
+      },
+    } }, root);
+    await settle(loop);
+    button("Beeper").click();
+    await settle(loop);
+    expect(chats()[0]!.querySelector("small:last-child")!.textContent).toBe("a");
+    chats()[0]!.click();
+    await paint();
+    const text = "Hello & hi\n😊";
+    edit(".beeper textarea", text);
+    await paint();
+    button("Chats").click();
+    await paint();
+    chats()[1]!.click();
+    await paint();
+    expect(root.querySelector<HTMLTextAreaElement>(".beeper textarea")!.value).toBe("");
+    expect(button("Send").disabled).toBe(true);
+    edit(".beeper textarea", "   ");
+    await paint();
+    expect(button("Send").disabled).toBe(true);
+    button("Chats").click();
+    await paint();
+    chats()[0]!.click();
+    await paint();
+    expect(root.querySelector<HTMLTextAreaElement>(".beeper textarea")!.value).toBe(text);
+    const send = button("Send");
+    send.click();
+    send.click();
+    await paint();
+    expect(button("Chats").disabled).toBe(true);
+    expect(sent).toEqual([["a", text]]);
+    loop.propose({ kind: "modeChanged", mode: "dump" });
+    await paint();
+    complete();
+    await settle(loop);
+    button("Beeper").click();
+    await settle(loop);
+    expect(root.textContent).toContain("Accepted by Beeper");
+    expect(button("Send").disabled).toBe(true);
+    expect(loop.model.beeper.drafts.has("a")).toBe(false);
+    expect(await getAll(theDb())).toEqual([]);
+    loop.dispose();
+  });
+
+  it("recovers from denied access, filters paginated chats and keeps an unconfirmed draft without retrying", async () => {
+    let tries = 0;
+    let sends = 0;
+    const loop = await boot({ ...localOnly(), beeper: {
+      supported: true,
+      list: async (offset) => {
+        if (!tries++) return { ok: false, error: "Allow access" };
+        const first = { title: "Example", network: "Signal", roomId: "a" };
+        const other = { title: "Friends", network: "WhatsApp", roomId: "b", direct: false };
+        return { ok: true, value: { chats: offset ? [first, other] : [first], nextOffset: offset ? null : 100 } };
+      },
+      send: async () => { sends++; return { ok: false, error: "Check Beeper" }; },
+    } }, root);
+    await settle(loop);
+    button("Beeper").click();
+    await settle(loop);
+    expect(root.textContent).toContain("Allow access");
+    button("Load chats").click();
+    await settle(loop);
+    edit(".beeper input", "whatsAPP");
+    await paint();
+    expect(chats().length).toBe(0);
+    button("Load more chats").click();
+    await settle(loop);
+    expect(loop.model.beeper.chats.size).toBe(2);
+    expect(chats().length).toBe(1);
+    expect(chats()[0]!.textContent).toContain("Group");
+    chats()[0]!.click();
+    await paint();
+    edit(".beeper textarea", "example draft");
+    await paint();
+    button("Send").click();
+    await settle(loop);
+    loop.propose({ kind: "resumed" });
+    await settle(loop);
+    expect(root.textContent).toContain("Check Beeper");
+    expect(root.querySelector<HTMLTextAreaElement>(".beeper textarea")!.value).toBe("example draft");
+    expect(sends).toBe(1);
+    loop.dispose();
+  });
+});

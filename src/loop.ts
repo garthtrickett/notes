@@ -37,6 +37,8 @@ import type { VaultConfig } from "./view-settings.ts";
 import { createEditor, type EditorHandle } from "./editor.ts";
 import { followLink, resolveLink } from "./links.ts";
 import { titleFor, urlFor } from "./url.ts";
+import { beeperAvailable, listChats, sendToChat, type Beeper } from "./beeper.ts";
+import { emptyBeeper } from "./beeper-model.ts";
 import { nativeAudioLibrary, type AudioLibrary } from "./audio-library.ts";
 import type { AudioConnection } from "./audio.ts";
 import { nativeStorageTest, type AudioStorageTest } from "./audio.ts";
@@ -60,6 +62,7 @@ export interface Deps {
   readonly lookupInbox?: LookupInbox;
   readonly photoShares?: PhotoShares;
   readonly audioStorageTest?: AudioStorageTest;
+  readonly beeper?: Beeper;
   readonly audioLibrary?: AudioLibrary;
   readonly db: IDBDatabase;
   readonly shrink: import("./attachments.ts").Shrinker;
@@ -105,6 +108,8 @@ const QUIET_MS = 1_500;
 export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
   const { db, github, now, schedule, shrink } = deps;
   const model = createModel();
+  const beeper = deps.beeper ?? { supported: beeperAvailable(), list: listChats, send: sendToChat };
+  model.beeper = emptyBeeper(beeper.supported);
   model.theme = deps.theme ?? "dark";
   const audioStorageTest = deps.audioStorageTest ?? nativeStorageTest();
   const audioLibrary = deps.audioLibrary ?? nativeAudioLibrary();
@@ -875,6 +880,20 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
     if (rejection === null && (p.kind === "hydrated" || p.kind === "resumed" || p.kind === "pulled")) track(receiveNote());
     if (rejection === null && (p.kind === "hydrated" || p.kind === "resumed")) track(receivePhotos());
     if (rejection === null && (p.kind === "hydrated" || p.kind === "resumed" || p.kind === "persisted")) track(receiveLookups());
+    if (!rejection && p.kind === "modeChanged" && p.mode === "beeper" && model.beeper.supported &&
+        model.beeper.offset === 0 && !model.beeper.busy) {
+      propose({ kind: "beeperLoad", offset: 0 });
+    }
+    if (!rejection && p.kind === "beeperLoad") {
+      track(beeper.list(p.offset).then(result => {
+        if (!disposed) propose({ kind: "beeperLoaded", offset: p.offset, result });
+      }));
+    }
+    if (!rejection && p.kind === "beeperSend") {
+      track(beeper.send(p.roomId, p.text).then(result => {
+        if (!disposed) propose({ kind: "beeperFinished", result });
+      }));
+    }
     if (rejection === null && p.kind === "audioReconnect") connectAudio();
     if (rejection === null && p.kind === "audioRequested" && model.audio.snapshot !== null) {
       const snapshot = model.audio.snapshot;

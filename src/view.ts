@@ -39,6 +39,7 @@ import { renderMarkdown } from "./render-markdown.ts";
 import { settingsView, type VaultConfig } from "./view-settings.ts";
 import { themeButton } from "./view-theme.ts";
 import { emptyTaskDraft } from "./task-draft.ts";
+import { beeperView } from "./view-beeper.ts";
 import { audioView, audioPlayer, audioConfirmation } from "./view-audio.ts";
 import { taskForm } from "./view-task-form.ts";
 import { dependencyProblem } from "./task-links.ts";
@@ -913,6 +914,8 @@ const tabs = (model: Model, propose: Propose) => html`
       >
         Trash <kbd>T</kbd>
       </button>
+      ${model.beeper.supported ? html`<button class=${model.mode === "beeper" ? "on" : ""}
+        @click=${() => propose({ kind: "modeChanged", mode: "beeper" })}>Beeper</button>` : nothing}
       ${model.audio.supported ? html`<button class=${model.mode === "audio" ? "on" : ""}
         @click=${() => propose({ kind: "modeChanged", mode: "audio" })}>Audio</button>` : nothing}
       <button
@@ -1070,6 +1073,8 @@ const contentView = (model: Model, ctx: ViewCtx): TemplateResult => {
   const { propose, now, onCapture, previewCache } = ctx;
   if (!model.hydrated) return html`<p class="empty">Loading…</p>`;
 
+  if (model.mode === "beeper") return html`
+    <main class="single">${tabs(model, propose)}${beeperView(model.beeper, propose)}${modal(model, propose, onCapture)}${updateBanner(model, propose)}</main>`;
   if (model.mode === "audio") return html`
     <main class="single">${tabs(model, propose)}${audioView(model.audio, propose)}${modal(model, propose, onCapture)}${updateBanner(model, propose)}</main>`;
   if (model.mode === "settings") {

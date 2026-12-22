@@ -11,6 +11,7 @@
 import { emptyNotePath, folderCompletions, type NotePathDraft } from "./folder-completion.ts";
 import type { Theme } from "./theme.ts";
 import type { ViewLocation } from "./view-location.ts";
+import { emptyBeeper, isBeeperProposal, presentBeeper, type BeeperModel, type BeeperProposal } from "./beeper-model.ts";
 import { emptyAudio, isAudioProposal, presentAudio, type AudioModel, type AudioProposal } from "./audio-model.ts";
 import type { Revision, SyncError } from "./github.ts";
 import { extractLinks, resolveLink, rewriteLinks } from "./links.ts";
@@ -67,7 +68,7 @@ export interface Note extends NoteRecord {
   readonly dirty: boolean;
 }
 
-export type Mode = "notes" | "dump" | "tasks" | "archive" | "trash" | "settings" | "audio";
+export type Mode = "notes" | "dump" | "tasks" | "archive" | "trash" | "settings" | "audio" | "beeper";
 
 // The vault is a git branch, so a note's history is its commits. Nothing is
 // stored: this is emptied when the panel closes.
@@ -105,6 +106,7 @@ export interface Model {
   theme: Theme;
   photosBusy: number;
   photoShareFailure: { readonly id: string; readonly message: string } | null;
+  beeper: BeeperModel;
   audio: AudioModel;
   notes: Map<string, Note>;
   openPath: string | null;
@@ -201,6 +203,7 @@ export const createModel = (): Model => ({
   theme: "dark",
   photosBusy: 0,
   photoShareFailure: null,
+  beeper: emptyBeeper(),
   audio: emptyAudio(),
   notes: new Map(),
   openPath: null,
@@ -233,7 +236,7 @@ export const createModel = (): Model => ({
   error: null,
 });
 
-export type Proposal = AudioProposal
+export type Proposal = AudioProposal | BeeperProposal
   | { readonly kind: "lookupCaptured"; readonly capture: LookupCapture }
   | { readonly kind: "lookupFailed" }
   | { readonly kind: "photoWorkStarted" }
@@ -505,7 +508,8 @@ const isOpenable = (note: Note): boolean =>
 const restoreView = (m: Model, syncFinished = false): void => {
   const view = m.pendingView;
   if (view === null) return;
-  m.mode = view.mode === "audio" && !m.audio.supported ? "notes" : view.mode;
+  const unavailable = (view.mode === "audio" && !m.audio.supported) || (view.mode === "beeper" && !m.beeper.supported);
+  m.mode = unavailable ? "notes" : view.mode;
   m.preview = view.preview;
   const note = view.openPath === null ? undefined : m.notes.get(view.openPath);
   m.openPath = note && isOpenable(note) ? note.path : null;
@@ -585,6 +589,13 @@ const settleSync = (m: Model): void => {
 // `renamed` delegates to `moved` and returns its verdict. At a third delegation
 // this switch has become a dispatcher and the arms want to be named functions.
 export const present = (m: Model, p: Proposal): Rejection | null => {
+  if (isBeeperProposal(p)) {
+    if (p.kind === "beeperSend" && (m.mode !== "beeper" || m.modal !== null)) return reject("Open Beeper to send.");
+    const next = presentBeeper(m.beeper, p);
+    if (!next) return reject("Beeper is unavailable, busy or the draft has changed.");
+    m.beeper = next;
+    return null;
+  }
   if (isAudioProposal(p)) {
     if (p.kind === "audioRequested" && (!m.audio.supported || m.audio.snapshot === null ||
         (m.audio.busy > 0 && p.command.action !== "pause"))) return reject("Wait for Audio to finish connecting or saving.");
