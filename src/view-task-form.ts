@@ -51,6 +51,11 @@ export const taskForm = (model: Model, draft: TaskDraft, propose: (p: Proposal) 
           @change=${(event: Event) => change({ alarm: (event.target as HTMLInputElement).checked })} />
         ${following ? "Ring an alarm after completion" : "Ring an alarm (!)"}
       </label>
+      <label class="task-alarm" ?hidden=${following}>
+        <input name="chime" type="checkbox" ?disabled=${draft.date === "" || !draft.alarm} .checked=${draft.alarm && draft.chime === true}
+          @change=${(event: Event) => change({ chime: (event.target as HTMLInputElement).checked })} />
+        Chime once instead of ringing (~)
+      </label>
       <div class="task-form-field" ?hidden=${following}>
         <label for="task-repeat">Repeat</label>
         <select id="task-repeat" name="repeat" ?disabled=${draft.date === ""} .value=${draft.repeat} @change=${text("repeat")}>

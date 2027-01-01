@@ -143,6 +143,42 @@ describe("task creation dialog", () => {
     expect(tasksIn(expected, "personal/plants.md")[0]).toMatchObject({ alarm: true, repeat: "week" });
   });
 
+  it("offers one chime for an alarm, then switches it from the task list", async () => {
+    const loop = await start();
+    await fill(loop, "title", "Check inboxes");
+    await fill(loop, "date", "2026-10-21");
+    await fill(loop, "time", "08:30");
+    expect(field("chime").disabled).toBe(true);
+    field("alarm").click();
+    await settle(loop);
+    field("chime").click();
+    await settle(loop);
+    await fill(loop, "repeat", "weekday");
+    await submit(loop);
+    const body = () => loop.model.notes.get("reminders.md")?.body;
+    expect(body()).toBe("- [ ] Check inboxes @2026-10-21 08:30~ every weekday\n");
+
+    const menu = () => root.querySelector<HTMLSelectElement>('[aria-label="Remind me about Check inboxes"]')!;
+    const offered = () => [...menu().options].map((o) => o.value).filter((v) => ["alarm", "chime", "notify"].includes(v));
+    const pick = async (value: string) => {
+      menu().value = value;
+      menu().dispatchEvent(new Event("change", { bubbles: true }));
+      await settle(loop);
+    };
+    expect(menu().options[0]!.textContent).toContain("🔔");
+    expect(offered()).toEqual(["alarm", "notify"]);
+    await pick("tomorrow");
+    expect(body()).toBe("- [ ] Check inboxes @2026-10-18~ every weekday\n");
+    await pick("alarm");
+    expect(body()).toBe("- [ ] Check inboxes @2026-10-18! every weekday\n");
+    expect(offered()).toEqual(["chime", "notify"]);
+    await pick("notify");
+    expect(body()).toBe("- [ ] Check inboxes @2026-10-18 every weekday\n");
+    expect(offered()).toEqual(["alarm", "chime"]);
+    await pick("chime");
+    expect(body()).toBe("- [ ] Check inboxes @2026-10-18~ every weekday\n");
+  });
+
   it("appends to the latest note body while retaining the draft through background paints", async () => {
     const loop = await start();
     await fill(loop, "title", "Call Mum");

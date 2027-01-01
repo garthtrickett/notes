@@ -342,7 +342,7 @@ describe("which alarms the phone is given", () => {
     // what makes setting it twice replace rather than duplicate.
     const r = ref({ path: "dump/2026-09-24.md", title: "surf", remindAt: now + hour });
     expect(alarmsWanted([r], now)).toEqual([
-      { id: reminderId(r), at: now + hour, title: "surf", path: "dump/2026-09-24.md", repeat: false },
+      { id: reminderId(r), at: now + hour, stamp: now + hour, title: "surf", path: "dump/2026-09-24.md", repeat: false, every: "", chime: false },
     ]);
   });
 
@@ -481,6 +481,35 @@ describe("a repeating task, once ticked", () => {
   it("leaves open tasks and completed one-offs alone", () => {
     for(const body of ["- [ ] surf @2026-10-06 05:30! every day\n","- [x] surf @2026-10-06 05:30!\n"])
       expect(rollRepeats(body,"d.md",now)).toBe(body);
+  });
+});
+
+describe("a repeating reminder that was missed", () => {
+  const at = (s: string): number => new Date(s).getTime();
+  const missed = (mark: string) => tasksIn(`- [ ] inbox @2026-10-05 08:30${mark} every weekday\n`, "a.md");
+  const now = at("2026-10-09T12:00");
+
+  it("rings at its next time, over the weekend, while the row stays overdue", () => {
+    expect(alarmsWanted(missed("!"), now)).toMatchObject([
+      { at: at("2026-10-12T08:30"), stamp: at("2026-10-05T08:30"), every: "weekday", chime: false },
+    ]);
+    expect(alarmsWanted(missed("~"), now)[0]?.chime).toBe(true);
+    expect(missed("!")[0]?.remindAt).toBe(at("2026-10-05T08:30"));
+    expect(alarmsLive(missed("!"))[0]?.stamp).toBe(at("2026-10-05T08:30"));
+  });
+
+  it("does the same for a plain notification, and only for repeats", () => {
+    expect(notifiedReminders(missed(""), now).map((r) => r.remindAt)).toEqual([at("2026-10-12T08:30")]);
+    expect(notifiedReminders(missed("~"), now)).toEqual([]);
+    expect(dueReminders(tasksIn("- [ ] once @2026-10-05 08:30\n", "a.md"), now)).toEqual([]);
+  });
+
+  it("is a changed set as soon as its time passes, and not before", () => {
+    const refs = missed("");
+    const before = reminderSetKey(refs, at("2026-10-05T08:00"));
+    expect(reminderSetKey(refs, at("2026-10-05T08:29"))).toBe(before);
+    expect(reminderSetKey(refs, at("2026-10-05T08:30"))).not.toBe(before);
+    expect(reminderSetKey(missed("!"))).not.toBe(reminderSetKey(missed("~")));
   });
 });
 

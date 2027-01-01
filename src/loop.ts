@@ -188,10 +188,10 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
 
     // Setting a reminder is an edit to the line it is on, so it goes the same way
   // a tick does. Nothing is stored beside the note.
-  const remind = (ref: TaskRef, at: number | null, alarm = ref.alarm) => {
+  const remind = (ref: TaskRef, at: number | null, alarm = ref.alarm, chime = ref.chime) => {
     const body = model.notes.get(ref.path)?.body;
     if (body === undefined) return;
-    const next = setReminder(body, ref, at, alarm);
+    const next = setReminder(body, ref, at, alarm, chime);
     if (next === body) return;
     propose({ kind: "edited", path: ref.path, body: next });
     // Setting one is the gesture that earns the right to ask. The answer moves
@@ -678,10 +678,10 @@ export const createLoop = (deps: Deps, root: HTMLElement): Loop => {
   const napReminders = () => {
     if (!model.hydrated || (!deps.backgroundReminders && !remindersDeliverable())) return;
     const refs = guardedTasks(tasksInVault(model.notes, tasks).flatMap(group => group.refs));
-    const key = reminderSetKey(refs);
+    const at = now();
+    const key = reminderSetKey(refs, at);
     const { config } = deps;
     const vault = config ? `${config.owner}/${config.repo}@${config.branch}` : "";
-    const at = now();
     const widget = widgetAlerts(model.notes, refs, vault, at);
     const alarmKey = key + "|" + JSON.stringify(widget);
     // Alarms are separate from notifications. The phone takes the whole set

@@ -1,4 +1,4 @@
-import { scheduledTask } from "./tasks.ts";
+import { scheduledTask, upcomingTask } from "./tasks.ts";
 import { isTemplatePath } from "./templates.ts";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { TaskRef } from "./tasks.ts";
@@ -50,11 +50,13 @@ export const reminderId = (ref: Pick<TaskRef, "path" | "title" | "link">): numbe
 // still in the future. A done task is not a reminder, and a time that has
 // already passed would be delivered the instant it was scheduled — an alarm for
 // something you were reminded about yesterday, every time you open the app.
+// A missed repeating task is the exception that is not one: what is scheduled
+// is its next occurrence, which has not passed (upcomingTask).
 export const dueReminders = (
   refs: readonly TaskRef[],
   now: number,
 ): TaskRef[] =>
-  refs.map(scheduledTask).filter((r) => !taskWaiting(r) && !r.done && r.remindAt !== null && r.remindAt > now);
+  refs.map((r) => upcomingTask(r, now)).filter((r) => !taskWaiting(r) && !r.done && r.remindAt !== null && r.remindAt > now);
 
 // Which of those Android delivers as a plain notification. A task flagged for
 // an alarm is left to the alarm, which posts its own ringing notification at
@@ -209,10 +211,13 @@ export const onNotificationTap = async (routes: TapRoutes): Promise<void> => {
 // and adding the `!` produced the same key and was skipped. Alarms only
 // appeared after closing and reopening the app, and the dropdown's "Ring an
 // alarm" never took effect at all without a restart.
-export const reminderSetKey = (refs: readonly TaskRef[]): string =>
-  JSON.stringify(nativeTaskLinks(refs)) + "|" + refs.map(scheduledTask)
+//
+// The clock is in here too, through the next occurrence of a missed repeat:
+// the day's time passing unticked is itself a change, to tomorrow's.
+export const reminderSetKey = (refs: readonly TaskRef[], now = 0): string =>
+  JSON.stringify(nativeTaskLinks(refs)) + "|" + refs.map((r) => ({ ...upcomingTask(r, now), stamp: scheduledTask(r).remindAt }))
     .filter((r) => !r.done && r.remindAt !== null)
-    .map((r) => `${r.path}\u0000${r.title}\u0000${r.remindAt as number}\u0000${r.alarm ? "alarm" : ""}\u0000${r.repeat ?? ""}`)
+    .map((r) => `${r.path}\u0000${r.title}\u0000${r.stamp as number}\u0000${r.remindAt as number}\u0000${r.alarm ? r.chime ? "chime" : "alarm" : ""}\u0000${r.repeat ?? ""}`)
     .sort()
     .join("|");
 
@@ -228,27 +233,39 @@ export const reminderSetKey = (refs: readonly TaskRef[]): string =>
 export interface AlarmEntry {
   readonly id: number;
   readonly at: number;
+  // What the task's line says, which is how Done finds it again. Earlier than
+  // `at` for a repeating task that was missed.
+  readonly stamp: number;
   readonly title: string;
   readonly path: string;
   // A repeating task's snooze is held by the phone rather than written into
   // the stamp, which would drag every later occurrence along with it.
   readonly repeat: boolean;
+  // The repeat itself ("" for a one-off), so the phone can set the following
+  // alarm the moment this one rings, without waiting for the app to run.
+  readonly every: string;
+  // Sounds once instead of ringing until answered.
+  readonly chime: boolean;
 }
 
-// The whole rule: an open task, flagged with `!`, at a time still to come.
+// The whole rule: an open task, flagged with `!` or `~`, at a time still to
+// come — for a missed repeating task, its next one.
 // Exported because it is the feature, and deserves testing without a phone.
 export const alarmsWanted = (
   refs: readonly TaskRef[],
   now: number,
 ): AlarmEntry[] =>
-  refs.map(scheduledTask)
+  refs.map((r) => ({ ...upcomingTask(r, now), stamp: scheduledTask(r).remindAt }))
     .filter((r) => !taskWaiting(r) && r.alarm && !r.done && r.remindAt !== null && r.remindAt > now)
     .map((r) => ({
       id: reminderId(r),
       at: r.remindAt as number,
+      stamp: r.stamp as number,
       title: r.title,
       path: r.path,
       repeat: r.repeat !== null,
+      every: r.repeat ?? "",
+      chime: r.chime === true,
     }));
 
 // Every open flagged task's current stamp, past ones included. The phone keeps

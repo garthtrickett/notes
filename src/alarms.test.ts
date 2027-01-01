@@ -129,6 +129,22 @@ describe("answering a repeating task's alarm", () => {
 });
 
 
+describe("answering a quiet or missed alarm", () => {
+  it("keeps the chime through a snooze", () => {
+    expect(applyAnswers(() => "- [ ] stretch @2026-10-06 15:00~\n", [
+      { kind: "snooze", path: "d.md", title: "stretch", at: at("2026-10-06T15:00"), snoozeTo: at("2026-10-06T15:10") },
+    ]).get("d.md")).toBe("- [ ] stretch @2026-10-06 15:10~\n");
+  });
+
+  it("finds a missed repeat by its old stamp, done for the day it was pressed", () => {
+    const old = at("2026-10-05T08:30"), pressed = at("2026-10-08T08:31");
+    const body = applyAnswers(() => "- [ ] inbox @2026-10-05 08:30~ every weekday\n",
+      parseAnswers([{ kind: "done", path: "d.md", title: "inbox", at: old, answeredAt: pressed }])).get("d.md")!;
+    expect(tasksIn(body, "d.md")[0]).toMatchObject({ done: true, chime: true, nextRepeatAt: at("2026-10-09T08:30") });
+    expect(rollRepeats(body, "d.md", at("2026-10-09T07:00"))).toBe("- [ ] inbox @2026-10-09 08:30~ every weekday\n");
+  });
+});
+
 describe("completed recurring reminders across native replay", () => {
   const path="d.md", first=at("2026-10-06T05:30"), second=at("2026-10-07T05:30");
   const saved=rollRepeats("- [x] surf @2026-10-06 05:30! every day\n",path,first);

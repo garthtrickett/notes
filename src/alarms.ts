@@ -105,7 +105,7 @@ export const applyAnswers = (
     const current = tasksIn(currentBody, answer.path).find(r => r.from === ref.from)!;
     const next = answer.kind === "done"
       ? completeRepeat(currentBody, current, answer.answeredAt ?? answer.at)
-      : setReminder(currentBody, current, answer.snoozeTo, true);
+      : setReminder(currentBody, current, answer.snoozeTo, true, current.chime);
     if (next !== body) changed.set(answer.path, next);
   }
   return changed;

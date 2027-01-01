@@ -17,7 +17,7 @@ interface Case {
   readonly name: string;
   readonly path: string;
   readonly body: string;
-  readonly expected: { id: number; at: string; title: string; repeat: boolean }[];
+  readonly expected: { id: number; at: string; title: string; stamp: string; every: string; chime: boolean }[];
 }
 
 const fixture = JSON.parse(
@@ -35,14 +35,14 @@ describe("the alarm lines the background job must read the same way", () => {
   for (const c of fixture.cases) {
     it(c.name, () => {
       const found = alarmsWanted(tasksIn(c.body, c.path), now)
-        .map((a) => ({ id: a.id, at: wall(a.at), title: a.title, repeat: a.repeat }));
+        .map((a) => ({ id: a.id, at: wall(a.at), title: a.title, stamp: wall(a.stamp), every: a.every, chime: a.chime }));
       expect(found).toEqual(c.expected);
     });
   }
 
   it("covers the cases that matter", () => {
     // A fixture that quietly lost its hard cases would still pass.
-    expect(fixture.cases.length).toBeGreaterThanOrEqual(13);
+    expect(fixture.cases.length).toBeGreaterThanOrEqual(29);
     expect(fixture.cases.some((c) => c.body.includes("```"))).toBe(true);
     expect(fixture.cases.some((c) => /[^\u0000-\u007f]/.test(c.body))).toBe(true);
   });

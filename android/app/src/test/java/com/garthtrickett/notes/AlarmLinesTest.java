@@ -31,7 +31,7 @@ public class AlarmLinesTest {
         Map<String, Object> fixture = (Map<String, Object>) new Json(read()).value();
         long now = wallToMillis((String) fixture.get("now"));
         List<Object> cases = (List<Object>) fixture.get("cases");
-        assertTrue("the fixture lost its cases", cases.size() >= 13);
+        assertTrue("the fixture lost its cases", cases.size() >= 29);
         for (Object raw : cases) {
             Map<String, Object> c = (Map<String, Object>) raw;
             String name = (String) c.get("name");
@@ -39,11 +39,11 @@ public class AlarmLinesTest {
             for (Object e : (List<Object>) c.get("expected")) {
                 Map<String, Object> m = (Map<String, Object>) e;
                 expected.add(describe(((Number) m.get("id")).intValue(), (String) m.get("at"),
-                    (String) m.get("title"), (Boolean) m.get("repeat")));
+                    (String) m.get("title"), (String) m.get("stamp"), (String) m.get("every"), (Boolean) m.get("chime")));
             }
             List<String> actual = new ArrayList<>();
             for (AlarmLines.Found f : AlarmLines.wanted((String) c.get("body"), (String) c.get("path"), now)) {
-                actual.add(describe(f.id, millisToWall(f.at), f.title, f.repeat));
+                actual.add(describe(f.id, millisToWall(f.at), f.title, millisToWall(f.stamp), f.every, f.chime));
             }
             assertEquals(name, expected, actual);
         }
@@ -73,8 +73,8 @@ public class AlarmLinesTest {
         throw new AssertionError("no fixture entry for " + path + " / " + title);
     }
 
-    private static String describe(int id, String at, String title, boolean repeat) {
-        return id + " " + at + " " + title + (repeat ? " (repeat)" : "");
+    private static String describe(int id, String at, String title, String stamp, String every, boolean chime) {
+        return id + " " + at + " " + title + " [" + stamp + "] " + every + (chime ? " (chime)" : "");
     }
 
     private static String read() throws IOException {

@@ -365,9 +365,10 @@ Touched, exhaustively (verified: these are the only sites that switch on
 - [ ] ask Simon about dinner @2026-09-12   bare date means 09:00
 - [ ] surf, bring the 6'0 @2026-09-24 05:30!   the ! rings an alarm instead
 - [ ] surf @2026-10-06 05:30! every day        comes back every morning
+- [ ] check inboxes @2026-10-06 08:30~ every weekday   the ~ chimes once
 ```
 
-**Repeats** go straight after the stamp (and after the `!` if there is one):
+**Repeats** go straight after the stamp (and after the `!` or `~` if there is one):
 
 | Write | Comes back |
 | --- | --- |
@@ -397,6 +398,12 @@ there is no duplicate-task backlog. Native answers include their actual press
 time, so an answer replayed days later does not falsely mark the current day
 done. Repeated replays cannot consume the following occurrence. Visible clock
 polls, resume and hydration all reconcile the day boundary, including offline.
+
+**Missed is not finished.** A repeating task left unticked stays one overdue
+row, and still rings at its next time, and the one after, until it is ticked
+or `every …` is removed. Done on a later ring counts for the day it was
+pressed.
+
 To stop repeating, delete `every …`. Unreadable rules stay as plain text.
 
 **Or use the Tasks tab.** Every row has a dropdown on the right:
@@ -407,13 +414,14 @@ To stop repeating, delete `every …`. Unreadable rules stay as plain text.
 | This evening | today 18:00 |
 | Tomorrow 9am | tomorrow 09:00 |
 | Next week | +7 days, 09:00 |
-| Ring an alarm | adds the `!` to the time already set |
-| Notification only | takes the `!` off again |
+| Ring an alarm | marks the time already set with `!` |
+| Chime once | marks it with `~` |
+| Notification only | takes either mark off again |
 | Clear reminder | removes the stamp |
 
 Once set, the dropdown shows the time instead of `remind` — `14:30`,
 `tomorrow 09:00`, `Sun 09:00`, or `overdue 09:00` if it has been missed. A
-clock icon in front of it means the alarm is on.
+clock icon in front of it means the alarm is on, a bell that it chimes once.
 
 **When the alarm rings** the phone shows the app's own alarm screen — over the
 lock screen if it is locked, as a heads-up notification if you are using it.
@@ -435,7 +443,7 @@ was. The Clock app is not involved and the alarm does not appear there.
 
 1. **Alarms follow the vault with the app closed — eventually.** A
    background job checks the vault about every half hour when Android
-   allows (less often overnight while the phone is idle), so a `!` reminder
+   allows (less often overnight while the phone is idle), so a `!` or `~` reminder
    written on the laptop or straight into the vault becomes an alarm without
    opening the phone's app. For one due within the hour, open the app to be
    sure. Plain notifications still need the app to have run.
@@ -482,6 +490,11 @@ A notification is easy to sleep through; an alarm is the point when the
 reminder is a dawn patrol. The flag rides in the text with the time, so the
 intent travels with the task, and the web reads it as an ordinary reminder.
 
+`~` in its place is the same alarm, sounding once: same minute, same Done and
+Snooze, same screen, but the short chime Paseo alerts use (their
+"Instant alerts" channel) instead of ringing until answered. An app older than
+this mark reads the whole stamp as plain text, so it stays silent there.
+
 **The app owns the alarm.** `AlarmManager.setAlarmClock` (`Alarms.java`) wakes
 the phone at the exact minute, on any date, and shows in the status bar as the
 next alarm. When it fires, one notification on an alarm-usage channel does the
@@ -510,6 +523,12 @@ AOSP's `AlarmClock.java`), so the alarm could never follow the task.
   applied in the order pressed — two snoozes with the app closed only work
   because the second finds the stamp the first wrote. A line that changed in
   the meantime is left alone.
+- *Alarm → next alarm.* A repeat's rule travels with its alarm, so the phone
+  sets the following one as each rings, answered or not, app running or not
+  (`Alarms.fire`, `AlarmLines.nextOccurrence`). The line keeps its overdue
+  stamp, and that is what a later Done is matched by. Done moves the alarm past
+  today, a snooze takes the following one's place until it rings, and a reboot
+  moves on whatever passed while the phone was off.
 - *Snooze* schedules the next alarm natively, there and then, for a whole
   minute (the stamp's resolution), and the app writes that exact minute back.
   Until the app has taken the press, the snooze overrides whatever stale time
@@ -573,7 +592,7 @@ happen before the answer arrives are retried rather than recorded.
 
 The OS holds the alarms; the notes decide what they should be. The set is
 rebuilt from scratch whenever it changes: open tasks, with a time, still in the
-future. A done task is not a reminder, and a past time would be delivered the
+future — for a missed repeat, its next one (`upcomingTask`). A done task is not a reminder, and a past time would be delivered the
 instant it was scheduled — an alarm about yesterday every time the app opens.
 
 Ids are `TASK_ID_FLOOR + hash(path, title)`, above the check-ins' 1..3 so the

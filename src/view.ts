@@ -67,6 +67,7 @@ export interface ViewCtx {
     ref: TaskRef,
     at: number | null,
     alarm?: boolean,
+    chime?: boolean,
   ) => void;
   readonly previewCache: PreviewCache;
   readonly media: Media;
@@ -558,24 +559,26 @@ const tasksView = (model: Model, ctx: ViewCtx, now: () => number) => {
       el.value = "";
       if (picked === "") return;
       if (picked === "clear") return ctx.onRemind(ref, null);
-      // Toggles the alarm on whatever time is already set, rather than
-      // doubling every entry on the list into with- and without-alarm.
-      if (picked === "alarm") return ctx.onRemind(ref, ref.remindAt, !ref.alarm);
+      // Changes how whatever time is already set is announced, rather than
+      // tripling every entry on the list.
+      if (picked === "alarm") return ctx.onRemind(ref, ref.remindAt, true, false);
+      if (picked === "chime") return ctx.onRemind(ref, ref.remindAt, true, true);
+      if (picked === "notify") return ctx.onRemind(ref, ref.remindAt, false, false);
       const choice = CHOICES.find((c) => c.id === picked);
-      if (choice) ctx.onRemind(ref, choice.at(at), ref.alarm);
+      if (choice) ctx.onRemind(ref, choice.at(at), ref.alarm, ref.chime);
     }}
   >
     <option value="">
       ${ref.remindAt === null
         ? "remind"
-        : `${ref.alarm ? "⏰ " : ""}${ref.repeat === null ? "" : "↻ "}${describeDue(ref.done ? ref.nextRepeatAt ?? ref.remindAt : ref.remindAt, at)}`}
+        : `${ref.alarm ? ref.chime ? "🔔 " : "⏰ " : ""}${ref.repeat === null ? "" : "↻ "}${describeDue(ref.done ? ref.nextRepeatAt ?? ref.remindAt : ref.remindAt, at)}`}
     </option>
     ${CHOICES.map((c) => html`<option value=${c.id}>${c.label}</option>`)}
     ${ref.remindAt === null
       ? nothing
-      : html`<option value="alarm">
-            ${ref.alarm ? "Notification only" : "Ring an alarm"}
-          </option>
+      : html`${ref.alarm && !ref.chime ? nothing : html`<option value="alarm">Ring an alarm</option>`}
+          ${ref.chime ? nothing : html`<option value="chime">Chime once</option>`}
+          ${ref.alarm ? html`<option value="notify">Notification only</option>` : nothing}
           <option value="clear">Clear reminder</option>`}
   </select>`;
 
