@@ -600,16 +600,16 @@ two can be cancelled independently. Renaming a task cancels the old alarm and
 schedules a new one, which is the honest reading of "it is a different task
 now".
 
-The limit worth knowing: rescheduling only happens while the app is running. A
-reminder set on the laptop becomes an alarm on the phone the next time the
-phone opens the app — not before.
+The limit worth knowing: a plain notification set on the laptop reaches the
+phone only when the app next runs there. Alarms, `!` and `~`, follow sooner
+through the background check above, and repeat without the app.
 
 ### Repeats
 
-`every <rule>` after the stamp (`repeatIn`, `src/reminders.ts`). A repeating
-task is never left ticked: `rollRepeats` (`src/tasks.ts`) rewrites a ticked
-one to open, at `nextOccurrence`, and the loop runs it first in every nap
-(`napRepeats`) — so the same thing happens however the box was ticked,
+`every <rule>` after the stamp (`repeatIn`, `src/reminders.ts`). A ticked
+repeating task reserves its `nextOccurrence` and stays ticked until that day
+starts; then `rollRepeats` (`src/tasks.ts`) reopens it, and the loop runs that
+first in every nap (`napRepeats`) — so the same thing happens however the box was ticked,
 including an `x` typed on another device. The rewrite is an ordinary edit, so
 it saves, syncs and moves the alarm like a tap.
 
