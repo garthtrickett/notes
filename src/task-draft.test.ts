@@ -37,4 +37,10 @@ describe("task form Markdown", () => {
       expect(taskMarkdown({ ...emptyTaskDraft, title: "Task", ...patch }).ok).toBe(false);
     });
   }
+
+  it("writes a chime only where there is an alarm", () => {
+    const base = { ...emptyTaskDraft, title: "x", date: "2026-10-21", time: "08:30", chime: true };
+    expect(taskMarkdown({ ...base, alarm: true })).toMatchObject({ value: "- [ ] x @2026-10-21 08:30~\n" });
+    expect(taskMarkdown({ ...base, alarm: false })).toMatchObject({ value: "- [ ] x @2026-10-21 08:30\n" });
+  });
 });

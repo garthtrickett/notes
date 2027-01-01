@@ -16,6 +16,7 @@ import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +47,11 @@ final class Alarms {
     // battery dies. The task is left as it was.
     static final long RING_MS = 10 * 60 * 1000L;
 
+    // How long a repeat's alarm may be overdue from Android before it is given
+    // up as lost and the next occurrence is set instead. Without exact
+    // alarms, a sleeping phone may deliver a quarter of an hour late.
+    private static final long LATE_MS = 30 * 60 * 1000L;
+
     private static final String CHANNEL = "alarms";
     private static final String INSTANT_CHANNEL = "instant-alerts";
     private static final String TAG = "notes-alarm";
@@ -75,18 +81,44 @@ final class Alarms {
         final String title;
         final String path;
         // The stamp on the task's line, which is how the app finds the line
-        // again. The same as `at` except for a repeating task's snooze, which
-        // rings later while the line keeps its time.
+        // again. The same as `at` except for a repeating task that was snoozed
+        // or missed, which rings later while the line keeps its time.
         final long stamp;
         final boolean repeat;
+        // The repeat itself, "" for a one-off or an entry stored before this
+        // was kept. With it the phone sets the next alarm as this one rings.
+        final String every;
+        // `~` rather than `!`: sounds once instead of until answered.
+        final boolean chime;
 
         Entry(int id, long at, String title, String path, long stamp, boolean repeat) {
+            this(id, at, title, path, stamp, repeat, "", false);
+        }
+
+        Entry(int id, long at, String title, String path, long stamp, String every, boolean chime) {
+            this(id, at, title, path, stamp, !every.isEmpty(), every, chime);
+        }
+
+        private Entry(int id, long at, String title, String path, long stamp, boolean repeat, String every, boolean chime) {
             this.id = id;
             this.at = at;
             this.title = title;
             this.path = path;
             this.stamp = stamp;
             this.repeat = repeat;
+            this.every = every;
+            this.chime = chime;
+        }
+
+        // This task ringing at another time, its line reading `line`.
+        Entry moved(long to, long line) { return new Entry(id, to, title, path, line, repeat, every, chime); }
+
+        // Itself if still to come, a repeat's next occurrence if that has
+        // passed, or null when there is nothing left to ring.
+        Entry upcoming(long now) {
+            if (at > now) return this;
+            Long next = AlarmLines.nextOccurrence(stamp, every, now);
+            return next == null ? null : moved(next, stamp);
         }
 
         boolean instant() { return id < 0 && path.isEmpty(); }
@@ -95,23 +127,25 @@ final class Alarms {
             long at = o.getLong("at");
             return new Entry(
                 o.getInt("id"), at, o.optString("title", ""), o.optString("path", ""),
-                o.optLong("stamp", at), o.optBoolean("repeat", false));
+                o.optLong("stamp", at), o.optBoolean("repeat", false),
+                o.optString("every", ""), o.optBoolean("chime", false));
         }
 
         JSONObject toJson() throws JSONException {
             return new JSONObject().put("id", id).put("at", at).put("title", title).put("path", path)
-                .put("stamp", stamp).put("repeat", repeat);
+                .put("stamp", stamp).put("repeat", repeat).put("every", every).put("chime", chime);
         }
 
         Intent into(Intent intent) {
             return intent.putExtra("id", id).putExtra("at", at).putExtra("title", title).putExtra("path", path)
-                .putExtra("stamp", stamp).putExtra("repeat", repeat);
+                .putExtra("stamp", stamp).putExtra("repeat", repeat).putExtra("every", every).putExtra("chime", chime);
         }
 
         static Entry from(Intent intent) {
             if (intent == null || !intent.hasExtra("id") || !intent.hasExtra("at")) return null;
             String title = intent.getStringExtra("title");
             String path = intent.getStringExtra("path");
+            String every = intent.getStringExtra("every");
             long at = intent.getLongExtra("at", 0L);
             return new Entry(
                 intent.getIntExtra("id", 0),
@@ -119,7 +153,9 @@ final class Alarms {
                 title == null ? "" : title,
                 path == null ? "" : path,
                 intent.getLongExtra("stamp", at),
-                intent.getBooleanExtra("repeat", false)
+                intent.getBooleanExtra("repeat", false),
+                every == null ? "" : every,
+                intent.getBooleanExtra("chime", false)
             );
         }
     }
@@ -133,8 +169,8 @@ final class Alarms {
         synchronized (LOCK) {
             Map<Integer, Entry> wanted = new LinkedHashMap<>();
             for (int i = 0; i < incoming.length(); i++) {
-                Entry e = Entry.fromJson(incoming.getJSONObject(i));
-                if (e.at > now) wanted.put(e.id, e);
+                Entry e = Entry.fromJson(incoming.getJSONObject(i)).upcoming(now);
+                if (e != null) wanted.put(e.id, e);
             }
             Map<Integer, Long> stamps = new HashMap<>();
             for (int i = 0; i < live.length(); i++) {
@@ -162,10 +198,14 @@ final class Alarms {
             Map<Integer, Entry> wanted = new LinkedHashMap<>();
             for (Entry e : read(context, ALARMS)) {
                 if (read.containsKey(e.path) || gone.contains(e.path)) continue;
-                if (e.at > now) wanted.put(e.id, e);
+                Entry next = e.upcoming(now);
+                if (next != null) wanted.put(e.id, next);
             }
             for (List<Entry> entries : read.values()) {
-                for (Entry e : entries) if (e.at > now) wanted.put(e.id, e);
+                for (Entry e : entries) {
+                    Entry next = e.upcoming(now);
+                    if (next != null) wanted.put(e.id, next);
+                }
             }
             return apply(context, wanted, null, now);
         }
@@ -199,6 +239,17 @@ final class Alarms {
                     && held.stamp == a.optLong("at")) wanted.put(held.id, held);
             }
         }
+        // Ringing takes an entry off this list, so a repeat still on it just
+        // past its minute is one Android has yet to deliver. Moving it on to
+        // the next occurrence now would replace that alarm and lose the ring.
+        Set<Integer> arriving = new HashSet<>();
+        for (Entry held : read(context, ALARMS)) {
+            Entry next = wanted.get(held.id);
+            if (held.at > now || now - held.at > LATE_MS || next == null) continue;
+            if (held.every.isEmpty() || held.stamp != next.stamp || !held.every.equals(next.every)) continue;
+            wanted.put(held.id, held.chime == next.chime ? held : next.moved(held.at, held.stamp));
+            arriving.add(held.id);
+        }
         List<Entry> snoozes = new ArrayList<>();
         for (Entry s : read(context, SNOOZES)) {
             boolean held;
@@ -210,6 +261,7 @@ final class Alarms {
             }
             if (s.at > now && held) {
                 wanted.put(s.id, s);
+                arriving.remove(s.id);
                 snoozes.add(s);
             }
         }
@@ -218,7 +270,7 @@ final class Alarms {
             if (!wanted.containsKey(old.id)) cancel(context, old.id);
         }
         List<Entry> kept = new ArrayList<>(wanted.values());
-        for (Entry e : kept) schedule(context, e);
+        for (Entry e : kept) if (!arriving.contains(e.id)) schedule(context, e);
         write(context, ALARMS, kept);
         return kept.size();
     }
@@ -280,8 +332,11 @@ final class Alarms {
         synchronized (LOCK) {
             long now = System.currentTimeMillis();
             List<Entry> kept = new ArrayList<>();
-            for (Entry e : read(context, ALARMS)) {
-                if (e.at > now) {
+            for (Entry held : read(context, ALARMS)) {
+                // A repeat that came and went while the phone was off still
+                // has its next one.
+                Entry e = held.upcoming(now);
+                if (e != null) {
                     schedule(context, e);
                     kept.add(e);
                 }
@@ -360,10 +415,21 @@ final class Alarms {
         synchronized (LOCK) {
             remove(context, ALARMS, e.id);
             remove(context, SNOOZES, e.id);
+            // Set the next one before this one is answered, because it may
+            // never be. A repeat used to wait for its tick, so one missed day
+            // was the last it was heard of. The line keeps its stamp.
+            arm(context, e.instant() ? null : e.upcoming(Math.max(e.at, System.currentTimeMillis())));
         }
         if (e.instant()) WidgetAlarms.instant(context, e, false, System.currentTimeMillis());
         ring(context, e);
         if (e.instant()) UrgeWidget.refresh(context);
+    }
+
+    // Caller holds LOCK.
+    private static void arm(Context context, Entry e) {
+        if (e == null) return;
+        add(context, ALARMS, e);
+        schedule(context, e);
     }
 
     private static Uri sound() {
@@ -380,7 +446,7 @@ final class Alarms {
         if (nm.getNotificationChannel(id) != null) return;
         NotificationChannel c = new NotificationChannel(id, instant ? "Instant alerts" : "Alarms",
             NotificationManager.IMPORTANCE_HIGH);
-        c.setDescription(instant ? "Instant reminders from Paseo and selected Beeper chats."
+        c.setDescription(instant ? "Chimes once: Paseo alerts, selected Beeper chats and tasks marked ~."
             : "Tasks flagged with ! ring here until Done or Snooze.");
         // USAGE_ALARM is what puts this on the alarm volume, rings through
         // silent mode, and lets Do Not Disturb treat it as an alarm.
@@ -405,15 +471,15 @@ final class Alarms {
     // alarm screen over the lock screen; with the phone in use Android shows it
     // as a heads-up instead, with the same two buttons. The sound belongs to the
     // notification rather than the screen so it rings either way. Only
-    // scheduled alarms repeat until answered or timed out.
+    // scheduled `!` alarms repeat until answered or timed out.
     @SuppressWarnings("deprecation")
     private static void ring(Context context, Entry e) {
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        boolean instant = e.instant();
-        String channelId = instant ? INSTANT_CHANNEL : CHANNEL;
-        Uri tone = instant ? AlarmSoundProvider.instantChime(context) : sound();
-        channel(nm, channelId, instant, tone);
+        boolean instant = e.instant(), once = instant || e.chime;
+        String channelId = once ? INSTANT_CHANNEL : CHANNEL;
+        Uri tone = once ? AlarmSoundProvider.instantChime(context) : sound();
+        channel(nm, channelId, once, tone);
         Intent screen = e.into(new Intent(context, AlarmActivity.class))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
         PendingIntent show = PendingIntent.getActivity(
@@ -441,7 +507,7 @@ final class Alarms {
             builder.addAction(0, "Open note", note);
         }
         Notification n = builder.build();
-        if (!instant) n.flags |= Notification.FLAG_INSISTENT;
+        if (!once) n.flags |= Notification.FLAG_INSISTENT;
         try {
             nm.notify(TAG, e.id, n);
         } catch (SecurityException denied) {
@@ -489,11 +555,27 @@ final class Alarms {
                     // The app writes exactly this instant back, so the alarm
                     // set here and the one the note asks for agree.
                     long to = ((now + SNOOZE_MS) / 60_000L) * 60_000L;
-                    Entry snoozed = new Entry(e.id, to, e.title, e.path, e.repeat ? e.stamp : to, e.repeat);
+                    // A repeat's following alarm gives way to the snooze, and is
+                    // set again when the snooze rings.
+                    Entry snoozed = e.moved(to, e.repeat ? e.stamp : to);
                     add(context, SNOOZES, snoozed);
                     add(context, ALARMS, snoozed);
                     schedule(context, snoozed);
                     press.put("snoozeTo", to);
+                }
+                if ("done".equals(kind) && !e.every.isEmpty()) {
+                    // completeRepeat (src/tasks.ts): done covers the rest of
+                    // today, and the line will carry the next time once the
+                    // app has applied this press.
+                    Calendar end = Calendar.getInstance();
+                    end.setTimeInMillis(now);
+                    end.set(Calendar.HOUR_OF_DAY, 23);
+                    end.set(Calendar.MINUTE, 59);
+                    end.set(Calendar.SECOND, 59);
+                    end.set(Calendar.MILLISECOND, 999);
+                    cancel(context, e.id);
+                    Long next = AlarmLines.nextOccurrence(e.stamp, e.every, end.getTimeInMillis());
+                    if (next != null) arm(context, e.moved(next, next));
                 }
                 JSONArray answers = readArray(context, ANSWERS);
                 answers.put(press);

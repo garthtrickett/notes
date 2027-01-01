@@ -18,12 +18,12 @@ import { stripTaskMeta, taskMetaSuffix } from "./task-meta.ts";
 const DAY = "(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
 const RULE = `day|weekday|week|month|year|\\d+\\s+(?:days?|weeks?|months?)|${DAY}(?:,${DAY})*`;
 
-// `@` then a date, optionally a 24-hour time, an alarm `!` and a repeat.
+// `@` then a date, optionally a 24-hour time, an alarm mark and a repeat.
 // Anchored to whitespace at both ends so an email address or a `@mention`
 // mid-sentence is not a reminder. A repeat that does not parse is left in the
 // title as text rather than taking the stamp down with it.
 const PATTERN = new RegExp(
-  `(?:^|\\s)@(\\d{4})-(\\d{2})-(\\d{2})(?:\\s+(\\d{2}):(\\d{2}))?(!?)(?:\\s+every\\s+(${RULE}))?(?=\\s|$)`,
+  `(?:^|\\s)@(\\d{4})-(\\d{2})-(\\d{2})(?:\\s+(\\d{2}):(\\d{2}))?([!~]?)(?:\\s+every\\s+(${RULE}))?(?=\\s|$)`,
   "i",
 );
 
@@ -31,8 +31,14 @@ const PATTERN = new RegExp(
 // reading as the shout it is. It rides in the text with the time rather than
 // being kept beside the note, so the intent travels with the task; whether a
 // given device can act on it is that device's business.
+//
+// `~` is the quieter version: the same alarm at the same minute, which chimes
+// once instead of ringing until it is answered. A nudge, not a wake-up.
 export const alarmWanted = (title: string): boolean =>
-  (PATTERN.exec(title)?.[6] ?? "") === "!";
+  (PATTERN.exec(title)?.[6] ?? "") !== "";
+
+export const chimeWanted = (title: string): boolean =>
+  PATTERN.exec(title)?.[6] === "~";
 
 // The repeat as written, lowercased, or null for a one-off.
 export const repeatIn = (title: string): string | null =>
@@ -70,7 +76,7 @@ export const titleWithout = (title: string): string =>
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
-export const stampOf = (at: number, alarm = false): string => {
+export const stampOf = (at: number, alarm = false, chime = false): string => {
   const d = new Date(at);
   const date = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
   // A 09:00 reminder round-trips to a bare date, so the common case stays the
@@ -79,7 +85,7 @@ export const stampOf = (at: number, alarm = false): string => {
     d.getHours() === DEFAULT_HOUR && d.getMinutes() === 0
       ? `@${date}`
       : `@${date} ${two(d.getHours())}:${two(d.getMinutes())}`;
-  return alarm ? `${stamp}!` : stamp;
+  return alarm ? `${stamp}${chime ? "~" : "!"}` : stamp;
 };
 
 // Set, move or clear the reminder on one title. Always one reminder per task:
@@ -88,6 +94,7 @@ export const withReminder = (
   title: string,
   at: number | null,
   alarm = false,
+  chime = false,
 ): string => {
   const bare = titleWithout(title);
   const meta = taskMetaSuffix(title);
@@ -96,7 +103,7 @@ export const withReminder = (
   // Moving the time keeps the repeat; it is part of the task, not of the time.
   // Clearing the reminder takes it too, since a repeat has nothing to repeat.
   const repeat = repeatIn(title);
-  const stamp = repeat === null ? stampOf(at, alarm) : `${stampOf(at, alarm)} every ${repeat}`;
+  const stamp = repeat === null ? stampOf(at, alarm, chime) : `${stampOf(at, alarm, chime)} every ${repeat}`;
   return keepMeta(bare === "" ? stamp : `${bare} ${stamp}`);
 };
 

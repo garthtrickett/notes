@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   alarmWanted,
+  chimeWanted,
   CHOICES,
   describe as describeAt,
   nextOccurrence,
@@ -276,5 +277,21 @@ describe("the next time a repeating task is due", () => {
   it("refuses a rule it cannot step", () => {
     expect(nextOccurrence(stamp, "0 days", before)).toBeNull();
     expect(nextOccurrence(stamp, "fortnight", before)).toBeNull();
+  });
+});
+
+describe("asking for one chime rather than a ringing alarm", () => {
+  it("reads ~ as an alarm that chimes", () => {
+    expect([alarmWanted("x @2026-09-24 05:30~"), chimeWanted("x @2026-09-24 05:30~")]).toEqual([true, true]);
+    expect([alarmWanted("x @2026-09-24 05:30!"), chimeWanted("x @2026-09-24 05:30!")]).toEqual([true, false]);
+    expect(chimeWanted("about ~5 @2026-09-24 05:30")).toBe(false);
+  });
+
+  it("writes it, and drops it for a ring or nothing", () => {
+    const at = new Date("2026-09-25T08:30:00").getTime();
+    const line = "x @2026-09-24 05:30~ every sat,sun";
+    expect(withReminder(line, at, true, true)).toBe("x @2026-09-25 08:30~ every sat,sun");
+    expect(withReminder(line, at, true)).toBe("x @2026-09-25 08:30! every sat,sun");
+    expect(withReminder(line, at, false, true)).toBe("x @2026-09-25 08:30 every sat,sun");
   });
 });

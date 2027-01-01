@@ -11,7 +11,7 @@ import { markdownLanguage } from "@codemirror/lang-markdown";
 import type { Note } from "./model.ts";
 import { isTemplatePath } from "./templates.ts";
 import { isArchivePath, isTrashPath } from "./paths.ts";
-import { alarmWanted, nextOccurrence, reminderIn, repeatIn, titleWithout, withReminder, stampOf } from "./reminders.ts";
+import { alarmWanted, chimeWanted, nextOccurrence, reminderIn, repeatIn, titleWithout, withReminder, stampOf } from "./reminders.ts";
 import { readRepeatMeta, withRepeatMeta } from "./repeat-meta.ts";
 import { readTaskLink, taskWaiting, type TaskLink } from "./task-meta.ts";
 
@@ -30,6 +30,8 @@ export interface TaskRef {
   readonly remindAt: number | null;
   // Whether the reminder asked for a clock alarm as well as a notification.
   readonly alarm: boolean;
+  // An alarm that chimes once rather than ringing until answered.
+  readonly chime?: boolean;
   // How often it comes back — "day", "mon,wed,fri" — or null for a one-off.
   readonly repeat: string | null;
   // Future occurrence already reserved by a completed, still-visible row.
@@ -60,6 +62,7 @@ export const taskAtMarker = (body: string, path: string, from: number, taskFrom 
     title: titleWithout(raw),
     remindAt: stamp,
     alarm: alarmWanted(raw),
+    ...(chimeWanted(raw) ? { chime: true } : {}),
     repeat,
     ...(pending ? { nextRepeatAt: nextAt as number } : {}),
     ...(link === undefined ? (raw.includes("<!-- notes-task") ? { invalidLink: true } : {}) : { link }),
@@ -129,6 +132,7 @@ export const setReminder = (
   ref: TaskRef,
   at: number | null,
   alarm = false,
+  chime = false,
 ): string => {
   const raw = body.slice(ref.titleFrom, ref.titleTo);
   // The same bargain as flipTask: a ref scanned before an unpainted edit no
@@ -140,7 +144,7 @@ export const setReminder = (
   const lead = /^\s*/.exec(raw)?.[0] ?? "";
   // No guard needed on clearing: withReminder returns the bare title before it
   // looks at the alarm, so an alarm cannot outlive the reminder it was on.
-  const next = withReminder(raw.trim(), at, alarm);
+  const next = withReminder(raw.trim(), at, alarm, chime);
   return body.slice(0, ref.titleFrom) + lead + next + body.slice(ref.titleTo);
 };
 
@@ -148,6 +152,17 @@ export const setReminder = (
 // Both web/native notifications and the dependency graph use this projection.
 export const scheduledTask = (ref: TaskRef): TaskRef => ref.done && ref.nextRepeatAt !== undefined
   ? { ...ref, done: false, remindAt: ref.nextRepeatAt } : ref;
+
+// When an open task next wants bringing up. A repeating one that was missed
+// keeps its overdue stamp — the row still says so — but its reminder moves on
+// to the next occurrence. Without this, one unticked day silenced a repeating
+// task for good: its only time was in the past, and nothing rings in the past.
+export const upcomingTask = (ref: TaskRef, now: number): TaskRef => {
+  const r = scheduledTask(ref);
+  if (r.done || r.repeat === null || r.remindAt === null || r.remindAt > now) return r;
+  const next = nextOccurrence(r.remindAt, r.repeat, now);
+  return next === null ? r : { ...r, remindAt: next };
+};
 
 const replaceRepeat = (body: string, ref: TaskRef, completion: Parameters<typeof withRepeatMeta>[1]): string =>
   body.slice(0, ref.titleFrom) + withRepeatMeta(body.slice(ref.titleFrom, ref.titleTo), completion) + body.slice(ref.titleTo);
@@ -167,7 +182,7 @@ export const reopenRepeat = (body: string, ref: TaskRef, at: number): string => 
   const clean = replaceRepeat(body, ref, null);
   const current = tasksIn(clean, ref.path).find(r => r.from === ref.from);
   if (!current) return body;
-  return setReminder(current.done ? flipTask(clean, current) : clean, current, at, current.alarm);
+  return setReminder(current.done ? flipTask(clean, current) : clean, current, at, current.alarm, current.chime);
 };
 
 // Last offset first. Daily completions stay checked until the next local day;

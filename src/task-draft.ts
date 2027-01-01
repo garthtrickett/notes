@@ -9,6 +9,8 @@ export interface TaskDraft {
   readonly date: string;
   readonly time: string;
   readonly alarm: boolean;
+  // With alarm: sound once rather than ring until answered.
+  readonly chime?: boolean;
   readonly repeat: string;
   readonly after?: string;
 }
@@ -45,7 +47,7 @@ export const taskMarkdown = (draft: TaskDraft): Result<string, string> => {
       return err("That date or time does not exist. Choose another.");
     }
     if (!TASK_REPEATS.some(([rule]) => rule === draft.repeat)) return err("Choose a repeat option from the list.");
-    stamp = ` ${stampOf(at.getTime(), draft.alarm)}`;
+    stamp = ` ${stampOf(at.getTime(), draft.alarm, draft.chime)}`;
     if (draft.repeat !== "") stamp += ` every ${draft.repeat}`;
   }
   const description = draft.description.replace(/\r\n?/g, "\n").trim();

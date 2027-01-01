@@ -29,8 +29,13 @@ final class WidgetAlarms {
         final long at;
         final String title;
         final boolean done;
+        // What the task's line says: earlier than `at` for a missed repeat.
+        final long stamp;
 
-        Row(int id, long at, String title, boolean done) {
+        Row(int id, long at, String title, boolean done) { this(id, at, title, done, at); }
+
+        Row(int id, long at, String title, boolean done, long stamp) {
+            this.stamp = stamp;
             this.id = id;
             this.at = at;
             this.title = title;
@@ -119,7 +124,7 @@ final class WidgetAlarms {
             long at = item.optLong("at");
             String title = title(item);
             if (at >= start && at < end && !title.isEmpty()) {
-                rows.add(new Row(item.optInt("id"), at, title, item.optBoolean("done")));
+                rows.add(new Row(item.optInt("id"), at, title, item.optBoolean("done"), item.optLong("stamp", at)));
             }
         }
         return rows;
@@ -135,8 +140,8 @@ final class WidgetAlarms {
             JSONObject answer = answers.optJSONObject(i);
             if (answer == null) continue;
             long at = answer.optLong("at");
-            if (at < start || at >= end) continue;
-            if ("activate".equals(answer.optString("kind")) && answer.optBoolean("alarm")) {
+            boolean today = at >= start && at < end;
+            if (today && "activate".equals(answer.optString("kind")) && answer.optBoolean("alarm")) {
                 int id = AlarmLines.linkId(answer.optString("taskId"));
                 if (rows.stream().noneMatch(row -> row.id == id && row.at == at)) {
                     rows.add(new Row(id, at, title(answer), false));
@@ -145,8 +150,12 @@ final class WidgetAlarms {
             if (!"done".equals(answer.optString("kind"))) continue;
             for (int j = 0; j < rows.size(); j++) {
                 Row row = rows.get(j);
-                if (row.id == answer.optInt("id") && row.at == at) {
-                    rows.set(j, new Row(row.id, row.at, row.title, true));
+                // A missed repeat is answered by its old stamp, so only the
+                // press time says which day was done.
+                long pressed = answer.optLong("answeredAt");
+                boolean missed = row.stamp != row.at && row.stamp == at && pressed >= start && pressed < end;
+                if (row.id == answer.optInt("id") && (row.at == at || missed)) {
+                    rows.set(j, new Row(row.id, row.at, row.title, true, row.stamp));
                     break;
                 }
             }

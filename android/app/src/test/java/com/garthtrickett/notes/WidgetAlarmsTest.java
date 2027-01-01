@@ -64,6 +64,24 @@ public class WidgetAlarmsTest {
         }
     }
 
+    @Test public void doneOnAMissedRepeatTicksTodaysRowOnlyIfPressedToday() throws Exception {
+        TimeZone original = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Makassar"));
+            long now = bali(17, 12, 0), stamp = bali(14, 8, 30), today = bali(17, 8, 30);
+            WidgetSyncStatus.update(context, VAULT, "unknown", null, null, now);
+            WidgetAlarms.publish(context, new JSONObject().put("vault", VAULT).put("tasks", new JSONArray()
+                .put(reminder(1003, "Check inboxes", today, false).put("stamp", stamp))));
+            Alarms.Entry entry = new Alarms.Entry(1003, today, "Check inboxes", "a.md", stamp, "day", true);
+            Alarms.answer(context, entry, "done", bali(16, 9, 0));
+            assertFalse(WidgetAlarms.today(context, now).get(0).done);
+            Alarms.answer(context, entry, "done", now);
+            assertTrue(WidgetAlarms.today(context, now).get(0).done);
+        } finally {
+            TimeZone.setDefault(original);
+        }
+    }
+
     @Test public void changingVaultHidesThePreviousVaultReminders() throws Exception {
         long now = System.currentTimeMillis();
         WidgetSyncStatus.update(context, VAULT, "unknown", null, null, now);

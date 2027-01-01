@@ -10,7 +10,9 @@
           "id": 206883301,
           "at": "2026-10-06T09:00",
           "title": "Tell Vins I've deployed to prod",
-          "repeat": false
+          "stamp": "2026-10-06T09:00",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -23,7 +25,9 @@
           "id": 1099270361,
           "at": "2026-10-07T09:00",
           "title": "bins",
-          "repeat": false
+          "stamp": "2026-10-07T09:00",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -54,13 +58,17 @@
           "id": 1812633527,
           "at": "2026-10-06T05:30",
           "title": "surf",
-          "repeat": true
+          "stamp": "2026-10-06T05:30",
+          "every": "day",
+          "chime": false
         },
         {
           "id": 217509984,
           "at": "2026-10-07T07:00",
           "title": "gym",
-          "repeat": true
+          "stamp": "2026-10-07T07:00",
+          "every": "mon,wed,fri",
+          "chime": false
         }
       ]
     },
@@ -79,7 +87,9 @@
           "id": 1952998101,
           "at": "2026-10-06T10:00",
           "title": "after the fence",
-          "repeat": false
+          "stamp": "2026-10-06T10:00",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -92,7 +102,9 @@
           "id": 62261527,
           "at": "2026-10-06T05:30",
           "title": "surf bring wax",
-          "repeat": false
+          "stamp": "2026-10-06T05:30",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -105,31 +117,41 @@
           "id": 385148920,
           "at": "2026-10-06T09:00",
           "title": "star",
-          "repeat": false
+          "stamp": "2026-10-06T09:00",
+          "every": "",
+          "chime": false
         },
         {
           "id": 731205336,
           "at": "2026-10-06T09:05",
           "title": "plus",
-          "repeat": false
+          "stamp": "2026-10-06T09:05",
+          "every": "",
+          "chime": false
         },
         {
           "id": 1358245520,
           "at": "2026-10-06T09:10",
           "title": "numbered",
-          "repeat": false
+          "stamp": "2026-10-06T09:10",
+          "every": "",
+          "chime": false
         },
         {
           "id": 1324915492,
           "at": "2026-10-06T09:15",
           "title": "paren",
-          "repeat": false
+          "stamp": "2026-10-06T09:15",
+          "every": "",
+          "chime": false
         },
         {
           "id": 1706167715,
           "at": "2026-10-06T09:20",
           "title": "nested",
-          "repeat": false
+          "stamp": "2026-10-06T09:20",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -142,7 +164,9 @@
           "id": 1095337131,
           "at": "2026-10-06T05:30",
           "title": "🏄 dawn patrol — Kedungu",
-          "repeat": false
+          "stamp": "2026-10-06T05:30",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -167,7 +191,9 @@
           "id": 1427289196,
           "at": "2026-10-06T09:00",
           "title": "review",
-          "repeat": false
+          "stamp": "2026-10-06T09:00",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -186,7 +212,9 @@
           "id": 1427289196,
           "at": "2026-10-06T09:00",
           "title": "review",
-          "repeat": false
+          "stamp": "2026-10-06T09:00",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -211,7 +239,9 @@
           "id": 875863669,
           "at": "2026-10-24T12:00",
           "title": "Read this Beeper note in Notes",
-          "repeat": false
+          "stamp": "2026-10-24T12:00",
+          "every": "",
+          "chime": false
         }
       ]
     },
@@ -224,7 +254,9 @@
           "id": 1812633527,
           "at": "2026-10-06T05:30",
           "title": "surf",
-          "repeat": true
+          "stamp": "2026-10-06T05:30",
+          "every": "day",
+          "chime": false
         }
       ]
     },
@@ -255,7 +287,163 @@
           "id": 1812633527,
           "at": "2026-10-06T05:30",
           "title": "surf",
-          "repeat": true
+          "stamp": "2026-10-06T05:30",
+          "every": "day",
+          "chime": false
+        }
+      ]
+    },
+    {
+      "name": "a missed repeat rings at its next time and keeps its stamp",
+      "path": "a.md",
+      "body": "- [ ] wax @2026-10-01 05:30! every day\n- [ ] late wax @2026-10-01 18:30! every day\n- [ ] this minute @2026-10-05 17:00! every day\n",
+      "expected": [
+        {
+          "id": 449294487,
+          "at": "2026-10-06T05:30",
+          "title": "wax",
+          "stamp": "2026-10-01T05:30",
+          "every": "day",
+          "chime": false
+        },
+        {
+          "id": 363610461,
+          "at": "2026-10-05T18:30",
+          "title": "late wax",
+          "stamp": "2026-10-01T18:30",
+          "every": "day",
+          "chime": false
+        },
+        {
+          "id": 503338885,
+          "at": "2026-10-06T17:00",
+          "title": "this minute",
+          "stamp": "2026-10-05T17:00",
+          "every": "day",
+          "chime": false
+        }
+      ]
+    },
+    {
+      "name": "missed repeats of every kind of rule",
+      "path": "a.md",
+      "body": "- [ ] r0 @2026-10-02 08:30! every weekday\n- [ ] r1 @2026-10-03 10:00! every sat,sun\n- [ ] r2 @2026-09-30 11:00! every Wed\n- [ ] r3 @2026-09-28 16:00! every week\n- [ ] r4 @2026-08-31 09:00! every month\n- [ ] r5 @2025-02-10 09:00! every year\n- [ ] r6 @2026-10-01 08:00! every 3  days\n- [ ] r7 @2026-09-22 08:00! every 2 weeks\n- [ ] r8 @2026-07-31 08:00! every 1 month\n",
+      "expected": [
+        {
+          "id": 1668568767,
+          "at": "2026-10-06T08:30",
+          "title": "r0",
+          "stamp": "2026-10-02T08:30",
+          "every": "weekday",
+          "chime": false
+        },
+        {
+          "id": 1651791148,
+          "at": "2026-10-10T10:00",
+          "title": "r1",
+          "stamp": "2026-10-03T10:00",
+          "every": "sat,sun",
+          "chime": false
+        },
+        {
+          "id": 1702124005,
+          "at": "2026-10-07T11:00",
+          "title": "r2",
+          "stamp": "2026-09-30T11:00",
+          "every": "wed",
+          "chime": false
+        },
+        {
+          "id": 1685346386,
+          "at": "2026-10-12T16:00",
+          "title": "r3",
+          "stamp": "2026-09-28T16:00",
+          "every": "week",
+          "chime": false
+        },
+        {
+          "id": 1601458291,
+          "at": "2026-10-30T09:00",
+          "title": "r4",
+          "stamp": "2026-08-31T09:00",
+          "every": "month",
+          "chime": false
+        },
+        {
+          "id": 1584680672,
+          "at": "2027-02-10T09:00",
+          "title": "r5",
+          "stamp": "2025-02-10T09:00",
+          "every": "year",
+          "chime": false
+        },
+        {
+          "id": 1635013529,
+          "at": "2026-10-07T08:00",
+          "title": "r6",
+          "stamp": "2026-10-01T08:00",
+          "every": "3 days",
+          "chime": false
+        },
+        {
+          "id": 1618235910,
+          "at": "2026-10-06T08:00",
+          "title": "r7",
+          "stamp": "2026-09-22T08:00",
+          "every": "2 weeks",
+          "chime": false
+        },
+        {
+          "id": 1534347815,
+          "at": "2026-10-30T08:00",
+          "title": "r8",
+          "stamp": "2026-07-31T08:00",
+          "every": "1 month",
+          "chime": false
+        }
+      ]
+    },
+    {
+      "name": "a repeat that never steps forward cannot ring",
+      "path": "a.md",
+      "body": "- [ ] stuck @2026-10-01 08:00! every 0 days\n",
+      "expected": []
+    },
+    {
+      "name": "a ticked repeat whose reserved time has also passed rings at the one after",
+      "path": "a.md",
+      "body": "- [x] applies @2026-09-16 11:00! every wed <!-- notes-repeat {\"stamp\":\"@2026-09-16 11:00\",\"repeat\":\"wed\",\"next\":\"@2026-09-23 11:00\"} -->\n",
+      "expected": [
+        {
+          "id": 651084811,
+          "at": "2026-10-07T11:00",
+          "title": "applies",
+          "stamp": "2026-09-23T11:00",
+          "every": "wed",
+          "chime": false
+        }
+      ]
+    },
+    {
+      "name": "~ chimes once",
+      "path": "a.md",
+      "body": "- [ ] inbox @2026-10-06 08:30~ every weekday\n- [ ] once @2026-10-07~\n- [ ] both @2026-10-07 08:00!~\n",
+      "expected": [
+        {
+          "id": 1689297349,
+          "at": "2026-10-06T08:30",
+          "title": "inbox",
+          "stamp": "2026-10-06T08:30",
+          "every": "weekday",
+          "chime": true
+        },
+        {
+          "id": 38162948,
+          "at": "2026-10-07T09:00",
+          "title": "once",
+          "stamp": "2026-10-07T09:00",
+          "every": "",
+          "chime": true
         }
       ]
     }

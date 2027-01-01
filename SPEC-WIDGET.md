@@ -7,7 +7,8 @@ count, eating state and capture destinations remain unchanged.
 ## Today's alerts
 
 The widget lists alerts for the current phone date in time order. Notes task
-alarms show their checkbox status after sync. A Done press on the alarm screen
+alarms (`!` and `~`) show their checkbox status after sync, including today's
+occurrence of a repeat that was missed on an earlier day. A Done press on the alarm screen
 also updates the widget while Notes is closed. A future repeat starts open on
 its scheduled day.
 

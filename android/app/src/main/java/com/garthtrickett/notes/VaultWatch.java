@@ -193,7 +193,7 @@ public class VaultWatch extends JobService {
             String body = blob(base, c.getValue(), token);
             List<Alarms.Entry> entries = new ArrayList<>();
             for (AlarmLines.Found f : AlarmLines.wanted(body, c.getKey(), now)) {
-                entries.add(new Alarms.Entry(f.id, f.at, f.title, f.path, f.at, f.repeat));
+                entries.add(new Alarms.Entry(f.id, f.at, f.title, f.path, f.stamp, f.every, f.chime));
             }
             read.put(c.getKey(), entries);
             known.put(c.getKey(), c.getValue());

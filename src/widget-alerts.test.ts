@@ -19,3 +19,19 @@ it("keeps today's done and open alarms and projects a reserved repeat separately
     ["Repeat", 18, false],
   ]);
 });
+
+it("shows today's occurrence of a repeat missed on an earlier day", () => {
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
+  const show = (lines: string[]) => widgetAlerts(new Map(), tasksIn(lines.join("\n"), "a.md"), "v", at(17, 11)).tasks
+    .map(({ title, at, done, stamp }) => ({ title, at, done, stamp }));
+  expect(show(["- [ ] Missed @2026-12-14 08:00~ every day", "- [ ] One-off @2026-12-14 08:00!"]))
+    .toEqual([{ title: "Missed", at: at(17, 8), done: false, stamp: at(14, 8) }]);
+  // Ticked today: today's is done and tomorrow's is open.
+  const ticked = (next: number) => `- [x] Missed @2026-12-14 08:00~ every day <!-- notes-repeat {"stamp":"@2026-12-14 08:00","repeat":"day","next":"@2026-12-${next} 08:00"} -->`;
+  expect(show([ticked(18)])).toEqual([
+    { title: "Missed", at: at(17, 8), done: true, stamp: at(14, 8) },
+    { title: "Missed", at: at(18, 8), done: false, stamp: undefined as never },
+  ]);
+  // Ticked yesterday: today's is the reserved one, listed once and still open.
+  expect(show([ticked(17)])).toEqual([{ title: "Missed", at: at(17, 8), done: false, stamp: undefined as never }]);
+});
